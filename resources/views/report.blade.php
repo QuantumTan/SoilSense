@@ -147,6 +147,138 @@
         </div>
     </section>
 
+    <!-- ML Soil + Climate Crop Prediction Section -->
+    @php
+        $cropMl = $cropRecommendation ?? null;
+        $cropMlConfPct = $cropMl ? (int) round($cropMl->confidence * 100) : null;
+        $cropMlTop = is_array($cropMl?->top_predictions) ? array_slice($cropMl->top_predictions, 0, 3) : [];
+        $cropClimate = is_array($cropMl?->climate_context) ? $cropMl->climate_context : null;
+        $cropTopGuardrail = $cropMlTop[0]['guardrail_status'] ?? 'caution';
+        $cropGuardrailTone = $cropTopGuardrail === 'aligned' ? 'green' : ($cropTopGuardrail === 'conflict' ? 'red' : 'amber');
+        $cropGuardrailLabel = $cropTopGuardrail === 'aligned' ? 'FAO Aligned' : ($cropTopGuardrail === 'conflict' ? 'FAO Guardrail Conflict' : 'Verification Needed');
+    @endphp
+
+    <section class="card fertilizer-card" id="cropMlRecommendationSection">
+        <div class="fertilizer-head">
+            <div>
+                <span class="section-kicker">Soil + climate ML advisory (no N-P-K)</span>
+                <h2>ML Soil &amp; Climate Crop Prediction</h2>
+                <p>Top-3 candidate crops predicted from measured soil pH and 30-day Open-Meteo seasonal climate, checked against SoilSense FAO/EcoCrop limits for EC, moisture, and temperature.</p>
+            </div>
+            @if($cropMl)
+                <div class="fertilizer-badges">
+                    <x-badge :tone="$cropMl->low_confidence ? 'amber' : 'green'">
+                        {{ $cropMlConfPct }}% ML confidence
+                    </x-badge>
+                    <x-badge :tone="$cropGuardrailTone">{{ $cropGuardrailLabel }}</x-badge>
+                    @if($cropMl->fallback_used)
+                        <x-badge tone="amber">FAO deterministic baseline</x-badge>
+                    @endif
+                    <x-badge tone="gray" :dot="false">Model: {{ $cropMl->model_version }}</x-badge>
+                </div>
+            @else
+                <div class="fertilizer-badges">
+                    <x-badge tone="gray">Awaiting telemetry</x-badge>
+                </div>
+            @endif
+        </div>
+
+        @if($cropMl)
+            @if($cropClimate)
+                <div class="climate-strip">
+                    <span><x-icon name="location" :size="14" /> <b>{{ $cropClimate['location_label'] ?? 'Laguna, PH (Default)' }}</b> ({{ ($cropClimate['coordinate_source'] ?? 'default') === 'sample' ? 'GPS' : 'Default location' }})</span>
+                    <span><b>{{ number_format((float) ($cropClimate['mean_air_temp_c'] ?? 0), 1) }} °C</b> seasonal air avg</span>
+                    <span><b>{{ number_format((float) ($cropClimate['mean_humidity_pct'] ?? 0), 0) }}%</b> humidity</span>
+                    <span><b>{{ number_format((float) ($cropClimate['seasonal_rainfall_mm'] ?? 0), 1) }} mm</b> 30-day seasonal rain</span>
+                    <small>{{ ($cropClimate['climate_source'] ?? '') === 'open_meteo_archive' ? 'Open-Meteo Archive' : 'Offline climatology baseline' }}</small>
+                </div>
+            @endif
+
+            @if($cropMl->fallback_used && $cropMl->fallback_reason)
+                <div class="notice evidence" style="margin-bottom: 16px;">
+                    <x-icon name="flask" />
+                    <div>
+                        <b>Calibration &amp; baseline notice</b>
+                        <span>{{ $cropMl->fallback_reason }}</span>
+                    </div>
+                </div>
+            @endif
+
+            <div class="fert-panel" style="margin-bottom: 16px;">
+                <h3>Top-3 ML + climate crop candidates with FAO guardrail check</h3>
+                @if(!empty($cropMlTop))
+                    <div class="pred-list">
+                        @foreach($cropMlTop as $idx => $entry)
+                            @php
+                                $cProb = round(((float) ($entry['probability'] ?? 0)) * 100, 1);
+                                $gStatus = $entry['guardrail_status'] ?? 'caution';
+                                $gTone = $gStatus === 'aligned' ? 'green' : ($gStatus === 'conflict' ? 'red' : 'amber');
+                                $gLabel = $gStatus === 'aligned' ? 'Aligned' : ($gStatus === 'conflict' ? 'Conflict' : 'Caution');
+                                $conflicts = is_array($entry['conflict_reasons'] ?? null) ? $entry['conflict_reasons'] : [];
+                                $catalogName = $entry['catalog_crop_name'] ?? null;
+                            @endphp
+                            <div class="crop-ml-row">
+                                <div class="pred-row-head">
+                                    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                                        <b>{{ $idx + 1 }}. {{ $entry['display_name'] ?? 'Crop' }}</b>
+                                        <x-badge :tone="$gTone">{{ $gLabel }}</x-badge>
+                                        @if($catalogName)
+                                            <a href="{{ route('crop.detail', ['name' => strtolower(str_replace(' ', '-', $catalogName))]) }}" style="font-size:11px;font-weight:700;">View {{ $catalogName }} profile</a>
+                                        @endif
+                                    </div>
+                                    <span>{{ number_format($cProb, 1) }}%</span>
+                                </div>
+                                <div class="pred-track">
+                                    <div class="pred-fill {{ $gStatus === 'conflict' ? 'conflict' : ($idx > 0 ? 'secondary' : '') }}" style="width: {{ min(100, max(0, $cProb)) }}%;"></div>
+                                </div>
+                                @if(!empty($conflicts))
+                                    <small class="guardrail-reasons">{{ implode(' ', $conflicts) }}</small>
+                                @endif
+                            </div>
+                        @endforeach
+                    </div>
+                @endif
+            </div>
+
+            <details class="fert-recalc-details" {{ $errors->hasAny(['crop_telemetry']) ? 'open' : '' }}>
+                <summary>
+                    <span>Update Field Coordinates &amp; Recalculate Crop ML + Climate</span>
+                    <x-icon name="chevron" :size="15" />
+                </summary>
+                <form method="POST" action="{{ route('report.crop.refresh', ['id' => $sample->sample_code]) }}" id="refreshCropForm">
+                    @csrf
+                    <div class="fert-form-grid">
+                        <label>
+                            <span>Latitude (optional)</span>
+                            <input type="number" step="0.0001" name="latitude" min="-90" max="90" value="{{ old('latitude', $sample->latitude) }}" placeholder="14.1699">
+                        </label>
+                        <label>
+                            <span>Longitude (optional)</span>
+                            <input type="number" step="0.0001" name="longitude" min="-180" max="180" value="{{ old('longitude', $sample->longitude) }}" placeholder="121.2441">
+                        </label>
+                    </div>
+                    <div class="fert-form-actions">
+                        <small>Uses soil pH, EC, moisture calibration state, temperature, and Open-Meteo Archive 30-day seasonal climate.</small>
+                        <button type="submit" class="btn btn-primary" id="recalculateCropBtn">Recalculate Crop ML</button>
+                    </div>
+                </form>
+            </details>
+        @else
+            <div class="fert-empty-state">
+                <h3>Sensor telemetry required</h3>
+                <p>Record soil pH, temperature, moisture, and EC telemetry to generate an ML soil + climate crop recommendation.</p>
+                <a href="{{ route('analysis') }}" class="btn btn-secondary">Record soil telemetry</a>
+            </div>
+        @endif
+
+        <div class="agronomic-disclaimer" role="note">
+            <x-icon name="warning" :size="16" />
+            <span>
+                <b>Dataset &amp; Evidence Note:</b> ML crop probability reflects pattern similarity across pH and 30-day seasonal climate without N-P-K testing. SoilSense FAO/EcoCrop bounds remain authoritative on physical EC, pH, moisture, and temperature limits.
+            </span>
+        </div>
+    </section>
+
     <!-- Fertilizer Recommendation Section -->
     @php
         $gradeLabel = $fertilizerRecommendation

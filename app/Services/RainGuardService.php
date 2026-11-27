@@ -3,12 +3,14 @@
 namespace App\Services;
 
 use App\Models\SoilSample;
+use App\Services\Concerns\ResolvesFieldCoordinates;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 
 class RainGuardService
 {
+    use ResolvesFieldCoordinates;
     public const STATUS_PROCEED = 'proceed';
     public const STATUS_DELAY = 'delay';
     public const STATUS_MANUAL_CHECK = 'manual_check';
@@ -149,55 +151,9 @@ class RainGuardService
         return $advisory;
     }
 
-    /**
-     * @return array{0: float, 1: float, 2: string, 3: string}
-     */
-    protected function resolveCoordinates(
-        ?SoilSample $sample,
-        ?float $latitude,
-        ?float $longitude,
-        array $config
-    ): array {
-        if ($this->areValidCoordinates($latitude, $longitude)) {
-            return [
-                (float) $latitude,
-                (float) $longitude,
-                'sample',
-                $sample?->location ?: sprintf('%.4f, %.4f', $latitude, $longitude),
-            ];
-        }
-
-        if ($sample !== null && $this->areValidCoordinates($sample->latitude, $sample->longitude)) {
-            return [
-                (float) $sample->latitude,
-                (float) $sample->longitude,
-                'sample',
-                $sample->location ?: sprintf('%.4f, %.4f', $sample->latitude, $sample->longitude),
-            ];
-        }
-
-        $defaultLat = (float) ($config['default_latitude'] ?? 14.1699);
-        $defaultLon = (float) ($config['default_longitude'] ?? 121.2441);
-        $defaultLabel = (string) ($config['default_location_label'] ?? 'Laguna, PH (Default)');
-
-        return [$defaultLat, $defaultLon, 'default', $defaultLabel];
-    }
-
-    protected function areValidCoordinates(?float $lat, ?float $lon): bool
-    {
-        return $lat !== null
-            && $lon !== null
-            && $lat >= -90.0 && $lat <= 90.0
-            && $lon >= -180.0 && $lon <= 180.0;
-    }
-
     protected function buildCacheKey(float $latitude, float $longitude): string
     {
-        return sprintf(
-            'rain_guard:forecast:%s:%s',
-            number_format($latitude, 2, '.', ''),
-            number_format($longitude, 2, '.', '')
-        );
+        return $this->formatRoundedCoordinateKey('rain_guard:forecast', $latitude, $longitude);
     }
 
     /**

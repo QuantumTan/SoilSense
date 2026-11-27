@@ -98,13 +98,13 @@
                     </label>
                 </div>
 
-                <!-- Optional Soil Type (co-located with Sample Details) -->
+                <!-- Optional Soil Type & Coordinates -->
                 <div class="soil-optional-panel">
                     <div class="soil-optional-head">
-                        <h3>Optional Soil Type</h3>
+                        <h3>Optional Soil Type &amp; Field Coordinates</h3>
                         <x-badge tone="gray" :dot="false">Optional</x-badge>
                     </div>
-                    <p>Specify soil texture to refine the 4-sensor fertilizer recommendation alongside pH, EC, moisture, and temperature readings.</p>
+                    <p>Specify soil texture and GPS coordinates to localize Open-Meteo climate and refine fertilizer &amp; crop recommendations (defaults to Laguna, PH when left blank).</p>
                     <div class="form-grid" style="margin-top: 8px;">
                         <label class="full">
                             <span>Soil type</span>
@@ -115,6 +115,16 @@
                                 @endforeach
                             </select>
                             @error('soil_type') <span class="field-error">{{ $message }}</span> @enderror
+                        </label>
+                        <label>
+                            <span>Latitude (optional)</span>
+                            <input type="number" step="0.0001" name="latitude" id="sampleLatitude" min="-90" max="90" value="{{ old('latitude') }}" placeholder="e.g. 14.1699">
+                            @error('latitude') <span class="field-error">{{ $message }}</span> @enderror
+                        </label>
+                        <label>
+                            <span>Longitude (optional)</span>
+                            <input type="number" step="0.0001" name="longitude" id="sampleLongitude" min="-180" max="180" value="{{ old('longitude') }}" placeholder="e.g. 121.2441">
+                            @error('longitude') <span class="field-error">{{ $message }}</span> @enderror
                         </label>
                     </div>
                 </div>

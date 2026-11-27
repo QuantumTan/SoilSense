@@ -145,7 +145,12 @@ class SettingsController extends Controller
      */
     public function exportSamples(): StreamedResponse
     {
-        $samples = SoilSample::with(['latestReading.latestFertilizerRecommendation', 'device', 'latestAssessment'])
+        $samples = SoilSample::with([
+            'latestReading.latestFertilizerRecommendation',
+            'latestReading.latestCropRecommendation',
+            'device',
+            'latestAssessment',
+        ])
             ->orderBy('collected_at', 'desc')
             ->get();
 
@@ -183,12 +188,29 @@ class SettingsController extends Controller
                 'Recommended Fertilizer',
                 'Fertilizer Dose (kg/ha)',
                 'Rain Advisory',
+                'ML Top Crop',
+                'ML Top 3 Crops',
+                'ML Crop Confidence',
+                'Crop Guardrail Status',
+                'Crop Fallback Used',
+                'Climate Mean Temp (C)',
+                'Climate Mean Humidity (%)',
+                'Climate Rainfall (mm)',
             ]);
 
             foreach ($samples as $sample) {
                 $r = $sample->latestReading;
                 $fert = $r?->latestFertilizerRecommendation;
+                $cropMl = $r?->latestCropRecommendation;
                 $rainStatus = is_array($fert?->rain_advisory) ? ($fert->rain_advisory['status'] ?? '') : '';
+                $topCropsList = is_array($cropMl?->top_predictions)
+                    ? implode('; ', array_map(
+                        fn ($p) => ($p['display_name'] ?? $p['crop'] ?? '') . ' (' . round(((float) ($p['probability'] ?? 0)) * 100) . '%)',
+                        array_slice($cropMl->top_predictions, 0, 3)
+                    ))
+                    : '';
+                $guardrailStatus = is_array($cropMl?->top_predictions) ? ($cropMl->top_predictions[0]['guardrail_status'] ?? '') : '';
+                $climate = is_array($cropMl?->climate_context) ? $cropMl->climate_context : [];
 
                 fputcsv($handle, [
                     $sample->sample_code,
@@ -210,6 +232,14 @@ class SettingsController extends Controller
                     $fert?->predicted_fertilizer ?? '',
                     $fert && $fert->dose_kg_ha !== null ? $fert->dose_kg_ha : '',
                     $rainStatus,
+                    $cropMl?->predicted_crop ?? '',
+                    $topCropsList,
+                    $cropMl && $cropMl->confidence !== null ? $cropMl->confidence : '',
+                    $guardrailStatus,
+                    $cropMl ? ($cropMl->fallback_used ? 'Yes' : 'No') : '',
+                    $climate['mean_air_temp_c'] ?? '',
+                    $climate['mean_humidity_pct'] ?? '',
+                    $climate['seasonal_rainfall_mm'] ?? '',
                 ]);
             }
 

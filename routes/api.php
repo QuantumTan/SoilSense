@@ -36,12 +36,16 @@ Route::prefix('v1')->group(function () {
         Route::get('/devices', [MobileApiController::class, 'devices'])->name('api.v1.mobile.devices');
         Route::get('/devices/{id}', [MobileApiController::class, 'showDevice'])->name('api.v1.mobile.devices.show');
 
-        // Token-Authenticated Mobile Fertilizer Recommendation Endpoints
+        // Token-Authenticated Mobile Fertilizer & Crop Recommendation Endpoints
         Route::middleware([AuthenticateDevice::class])->group(function () {
             Route::get('/samples/{id}/fertilizer', [MobileApiController::class, 'sampleFertilizer'])
                 ->name('api.v1.mobile.samples.fertilizer');
             Route::post('/samples/{id}/fertilizer', [MobileApiController::class, 'storeSampleFertilizer'])
                 ->name('api.v1.mobile.samples.fertilizer.store');
+            Route::get('/samples/{id}/crop-recommendation', [MobileApiController::class, 'sampleCropRecommendation'])
+                ->name('api.v1.mobile.samples.crop');
+            Route::post('/samples/{id}/crop-recommendation', [MobileApiController::class, 'storeSampleCropRecommendation'])
+                ->name('api.v1.mobile.samples.crop.store');
         });
     });
 });

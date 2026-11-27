@@ -87,6 +87,69 @@ class HealthResponse(BaseModel):
     status: str
     model_loaded: bool
     model_version: str | None = None
+    crop_model_loaded: bool = False
+    crop_model_version: str | None = None
+
+
+class CropPredictRequest(BaseModel):
+    """N-P-K-free soil pH + seasonal climate payload for crop classification."""
+
+    ph: float = Field(..., ge=0.0, le=14.0, description="Soil pH [0.0, 14.0]")
+    climate_temperature: float = Field(
+        ...,
+        ge=-10.0,
+        le=60.0,
+        description="Mean seasonal ambient air temperature (°C)",
+    )
+    climate_humidity: float = Field(
+        ...,
+        ge=0.0,
+        le=100.0,
+        description="Mean seasonal relative humidity (%)",
+    )
+    climate_rainfall: float = Field(
+        ...,
+        ge=0.0,
+        le=5000.0,
+        description="Seasonal 30-day cumulative rainfall (mm)",
+    )
+
+
+class CropTopPrediction(BaseModel):
+    """Single ranked crop prediction and probability."""
+
+    crop: str
+    display_name: str
+    probability: float = Field(..., ge=0.0, le=1.0)
+
+
+class CropPredictResponse(BaseModel):
+    """Top-3 crop classification output (N-P-K excluded)."""
+
+    predicted_crop: str
+    predicted_crop_display: str
+    confidence: float = Field(..., ge=0.0, le=1.0)
+    low_confidence: bool
+    top_predictions: list[CropTopPrediction]
+    model_version: str
+    warnings: list[str] = Field(default_factory=list)
+
+
+class CropModelInfoResponse(BaseModel):
+    """Metadata summary for the loaded N-P-K-free crop classifier."""
+
+    model_version: str
+    best_model: str
+    task: str
+    features: list[str]
+    excluded_features: list[str]
+    classes: list[str]
+    metrics: dict[str, Any]
+    dataset_name: str
+    trained_at_utc: str
+    sklearn_version: str
+    low_confidence_threshold: float
+    dataset_notes: dict[str, Any]
 
 
 class ModelInfoResponse(BaseModel):

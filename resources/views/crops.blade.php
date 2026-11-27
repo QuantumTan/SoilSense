@@ -26,6 +26,42 @@
         <a href="#scoringMethodology">View scoring method</a>
     </div>
 
+    @if(!empty($latestCropRecommendation))
+        @php
+            $mlTopCrops = is_array($latestCropRecommendation->top_predictions)
+                ? array_slice($latestCropRecommendation->top_predictions, 0, 3)
+                : [];
+            $mlClimate = is_array($latestCropRecommendation->climate_context)
+                ? $latestCropRecommendation->climate_context
+                : [];
+        @endphp
+        <section class="card ml-crops-banner" id="cropsMlBanner">
+            <div class="ml-crops-banner-main">
+                <div>
+                    <span class="section-kicker">Latest sample ML + climate signal ({{ $latestSample->sample_code }})</span>
+                    <h2>
+                        Top Match: {{ $latestCropRecommendation->predicted_crop }}
+                        <small>({{ (int) round($latestCropRecommendation->confidence * 100) }}% ML confidence)</small>
+                    </h2>
+                    <p>
+                        @if(!empty($mlTopCrops))
+                            Top 3: {{ implode(', ', array_map(fn ($p) => ($p['display_name'] ?? $p['crop'] ?? '') . ' ' . (int) round(((float) ($p['probability'] ?? 0)) * 100) . '%', $mlTopCrops)) }}
+                        @endif
+                        @if(!empty($mlClimate))
+                            · {{ $mlClimate['location_label'] ?? 'Laguna, PH (Default)' }} ({{ number_format((float) ($mlClimate['mean_air_temp_c'] ?? 0), 1) }} °C, {{ number_format((float) ($mlClimate['mean_humidity_pct'] ?? 0), 0) }}% RH, {{ number_format((float) ($mlClimate['seasonal_rainfall_mm'] ?? 0), 0) }} mm rain)
+                        @endif
+                    </p>
+                </div>
+                <div class="fertilizer-badges">
+                    <x-badge :tone="$latestCropRecommendation->fallback_used ? 'amber' : 'green'">
+                        {{ $latestCropRecommendation->fallback_used ? 'FAO fallback active' : 'ML + Climate active' }}
+                    </x-badge>
+                    <a href="{{ route('report', ['id' => $latestSample->sample_code]) }}#cropMlRecommendationSection" class="btn btn-secondary">Inspect guardrails</a>
+                </div>
+            </div>
+        </section>
+    @endif
+
     <!-- Filter Bar -->
     <section class="filterbar card">
         <label class="search wide">

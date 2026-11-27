@@ -4,10 +4,12 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\StoreSensorReadingApiRequest;
+use App\Http\Resources\CropRecommendationResource;
 use App\Http\Resources\FertilizerRecommendationResource;
 use App\Models\IotDevice;
 use App\Models\SensorReading;
 use App\Models\SoilSample;
+use App\Services\CropRecommendationService;
 use App\Services\FertilizerRecommendationService;
 use App\Services\SoilAssessmentService;
 use Illuminate\Http\JsonResponse;
@@ -20,7 +22,8 @@ class SensorReadingApiController extends Controller
 {
     public function __construct(
         protected SoilAssessmentService $soilAssessmentService,
-        protected FertilizerRecommendationService $fertilizerRecommendationService
+        protected FertilizerRecommendationService $fertilizerRecommendationService,
+        protected CropRecommendationService $cropRecommendationService
     ) {}
 
     /**
@@ -131,6 +134,7 @@ class SensorReadingApiController extends Controller
             }
 
             $fertilizerRecommendation = null;
+            $cropRecommendation = null;
             if ($assessmentTriggered) {
                 try {
                     $fertilizerRecommendation = $this->fertilizerRecommendationService->recommend(
@@ -142,6 +146,16 @@ class SensorReadingApiController extends Controller
                 } catch (\Throwable $e) {
                     $fertilizerRecommendation = null;
                 }
+
+                try {
+                    $cropRecommendation = $this->cropRecommendationService->recommend(
+                        $sample,
+                        $reading,
+                        $assessment
+                    );
+                } catch (\Throwable $e) {
+                    $cropRecommendation = null;
+                }
             }
 
             return [
@@ -150,6 +164,7 @@ class SensorReadingApiController extends Controller
                 'assessment_triggered' => $assessmentTriggered,
                 'assessment' => $assessment,
                 'fertilizer_recommendation' => $fertilizerRecommendation,
+                'crop_ml_recommendation' => $cropRecommendation,
             ];
         });
 
@@ -158,6 +173,7 @@ class SensorReadingApiController extends Controller
         $assessmentTriggered = $result['assessment_triggered'];
         $assessment = $result['assessment'];
         $fertilizerRecommendation = $result['fertilizer_recommendation'];
+        $cropRecommendation = $result['crop_ml_recommendation'];
 
         return response()->json([
             'success' => true,
@@ -203,6 +219,9 @@ class SensorReadingApiController extends Controller
                 ],
                 'fertilizer_recommendation' => $fertilizerRecommendation
                     ? (new FertilizerRecommendationResource($fertilizerRecommendation))->resolve($request)
+                    : null,
+                'crop_ml_recommendation' => $cropRecommendation
+                    ? (new CropRecommendationResource($cropRecommendation))->resolve($request)
                     : null,
             ],
         ], Response::HTTP_CREATED);

@@ -18,6 +18,7 @@ Route::get('/crops', [SoilSenseController::class, 'crops'])->name('crops');
 Route::get('/crops/{name}', [SoilSenseController::class, 'cropDetail'])->name('crop.detail');
 Route::get('/report/{id?}', [SoilSenseController::class, 'report'])->name('report');
 Route::post('/report/{id}/fertilizer', [SoilSenseController::class, 'refreshFertilizer'])->name('report.fertilizer.refresh');
+Route::post('/report/{id}/crop', [SoilSenseController::class, 'refreshCropRecommendation'])->name('report.crop.refresh');
 Route::get('/history', [SoilSenseController::class, 'history'])->name('history');
 Route::get('/reports', [SoilSenseController::class, 'reports'])->name('reports');
 Route::get('/device', [SoilSenseController::class, 'device'])->name('device');

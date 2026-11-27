@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\StoreSoilSampleRequest;
+use App\Http\Resources\CropRecommendationResource;
 use App\Http\Resources\FertilizerRecommendationResource;
 use App\Models\CropProfile;
 use App\Models\IotDevice;
@@ -11,6 +12,7 @@ use App\Models\SensorReading;
 use App\Models\SoilAssessment;
 use App\Models\SoilSample;
 use App\Models\User;
+use App\Services\CropRecommendationService;
 use App\Services\CropSuitabilityService;
 use App\Services\FertilizerRecommendationService;
 use App\Services\SoilAssessmentService;
@@ -25,7 +27,8 @@ class MobileApiController extends Controller
     public function __construct(
         protected SoilAssessmentService $soilAssessmentService,
         protected CropSuitabilityService $cropSuitabilityService,
-        protected FertilizerRecommendationService $fertilizerRecommendationService
+        protected FertilizerRecommendationService $fertilizerRecommendationService,
+        protected CropRecommendationService $cropRecommendationService
     ) {}
 
     /**
@@ -396,9 +399,19 @@ class MobileApiController extends Controller
                 } catch (\Throwable $e) {
                     // Fail safe
                 }
+
+                try {
+                    $this->cropRecommendationService->recommend($sample, $reading, $assessment);
+                } catch (\Throwable $e) {
+                    // Fail safe
+                }
             }
 
-            $freshSample = $sample->fresh(['latestReading.latestFertilizerRecommendation', 'latestAssessment.cropEvaluations.crop']);
+            $freshSample = $sample->fresh([
+                'latestReading.latestFertilizerRecommendation',
+                'latestReading.latestCropRecommendation',
+                'latestAssessment.cropEvaluations.crop',
+            ]);
             $sampleData = $freshSample->toArray();
             $sampleData['crop_evaluations'] = $freshSample->latestAssessment?->cropEvaluations->map(function ($eval) {
                 $evalArr = $eval->toArray();
@@ -407,8 +420,12 @@ class MobileApiController extends Controller
             })->values()->all() ?? [];
 
             $fertRec = $freshSample->latestReading?->latestFertilizerRecommendation;
+            $cropMlRec = $freshSample->latestReading?->latestCropRecommendation;
             $sampleData['fertilizer_recommendation'] = $fertRec
                 ? (new FertilizerRecommendationResource($fertRec))->resolve(request())
+                : null;
+            $sampleData['crop_ml_recommendation'] = $cropMlRec
+                ? (new CropRecommendationResource($cropMlRec))->resolve(request())
                 : null;
 
             return $sampleData;
@@ -428,6 +445,7 @@ class MobileApiController extends Controller
     {
         $assessment = SoilAssessment::with([
             'soilSample.latestReading.latestFertilizerRecommendation',
+            'soilSample.latestReading.latestCropRecommendation',
             'cropEvaluations.crop',
         ])->find($id);
 
@@ -441,6 +459,7 @@ class MobileApiController extends Controller
         $sample = $assessment->soilSample;
         $reading = $sample?->latestReading;
         $fertilizerRecommendation = $reading?->latestFertilizerRecommendation;
+        $cropRecommendation = $reading?->latestCropRecommendation;
 
         $evaluations = $assessment->cropEvaluations->map(function ($eval) {
             $data = $eval->toArray();
@@ -453,6 +472,9 @@ class MobileApiController extends Controller
         $data['crop_evaluations'] = $evaluations;
         $data['fertilizer_recommendation'] = $fertilizerRecommendation
             ? (new FertilizerRecommendationResource($fertilizerRecommendation))->resolve(request())
+            : null;
+        $data['crop_ml_recommendation'] = $cropRecommendation
+            ? (new CropRecommendationResource($cropRecommendation))->resolve(request())
             : null;
 
         return response()->json([
@@ -485,6 +507,7 @@ class MobileApiController extends Controller
             ->orWhere('id', is_numeric($id) ? (int) $id : 0)
             ->with([
                 'latestReading.latestFertilizerRecommendation',
+                'latestReading.latestCropRecommendation',
                 'latestAssessment.cropEvaluations.crop.requirements',
                 'device',
             ])
@@ -500,6 +523,7 @@ class MobileApiController extends Controller
         $reading = $sample->latestReading;
         $assessment = $sample->latestAssessment;
         $fertilizerRecommendation = $reading?->latestFertilizerRecommendation;
+        $cropRecommendation = $reading?->latestCropRecommendation;
 
         $hasUsableTelemetry = $reading && (
             $reading->ph !== null
@@ -518,6 +542,19 @@ class MobileApiController extends Controller
                 $reading->setRelation('latestFertilizerRecommendation', $fertilizerRecommendation);
             } catch (\Throwable $e) {
                 $fertilizerRecommendation = null;
+            }
+        }
+
+        if ($hasUsableTelemetry && !$cropRecommendation) {
+            try {
+                $cropRecommendation = $this->cropRecommendationService->recommend(
+                    $sample,
+                    $reading,
+                    $assessment
+                );
+                $reading->setRelation('latestCropRecommendation', $cropRecommendation);
+            } catch (\Throwable $e) {
+                $cropRecommendation = null;
             }
         }
 
@@ -589,6 +626,9 @@ class MobileApiController extends Controller
                 'measurements' => $measurements,
                 'fertilizer_recommendation' => $fertilizerRecommendation
                     ? (new FertilizerRecommendationResource($fertilizerRecommendation))->resolve(request())
+                    : null,
+                'crop_ml_recommendation' => $cropRecommendation
+                    ? (new CropRecommendationResource($cropRecommendation))->resolve(request())
                     : null,
             ],
         ]);
@@ -711,6 +751,117 @@ class MobileApiController extends Controller
         return response()->json([
             'success' => true,
             'data' => (new FertilizerRecommendationResource($recommendation))->resolve($request),
+        ], Response::HTTP_CREATED);
+    }
+
+    /**
+     * Get or auto-generate the ML + Climate CropRecommendation for a specific sample (Token-Authenticated)
+     */
+    public function sampleCropRecommendation(Request $request, string $id): JsonResponse
+    {
+        $sample = SoilSample::where('sample_code', $id)
+            ->orWhere('id', is_numeric($id) ? (int) $id : 0)
+            ->with([
+                'latestReading.latestCropRecommendation',
+                'latestAssessment.cropEvaluations.crop',
+            ])
+            ->first();
+
+        if (!$sample) {
+            return response()->json([
+                'success' => false,
+                'message' => "Soil sample '{$id}' not found.",
+                'code' => 'SAMPLE_NOT_FOUND',
+            ], Response::HTTP_NOT_FOUND);
+        }
+
+        $reading = $sample->latestReading;
+        $recommendation = $reading?->latestCropRecommendation;
+
+        if (!$recommendation) {
+            if (
+                !$reading
+                || ($reading->ph === null && $reading->moisture === null && $reading->temperature === null && $reading->ec === null)
+            ) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'At least one soil sensor measurement (pH, moisture, temperature, or EC) is required before generating a crop ML recommendation.',
+                    'code' => 'TELEMETRY_REQUIRED',
+                ], Response::HTTP_UNPROCESSABLE_ENTITY);
+            }
+
+            $recommendation = $this->cropRecommendationService->recommend(
+                $sample,
+                $reading,
+                $sample->latestAssessment
+            );
+        }
+
+        return response()->json([
+            'success' => true,
+            'data' => (new CropRecommendationResource($recommendation))->resolve($request),
+        ]);
+    }
+
+    /**
+     * Recalculate the ML + Climate CropRecommendation for a sample (Token-Authenticated)
+     */
+    public function storeSampleCropRecommendation(Request $request, string $id): JsonResponse
+    {
+        $sample = SoilSample::where('sample_code', $id)
+            ->orWhere('id', is_numeric($id) ? (int) $id : 0)
+            ->with([
+                'latestReading',
+                'latestAssessment.cropEvaluations.crop',
+            ])
+            ->first();
+
+        if (!$sample) {
+            return response()->json([
+                'success' => false,
+                'message' => "Soil sample '{$id}' not found.",
+                'code' => 'SAMPLE_NOT_FOUND',
+            ], Response::HTTP_NOT_FOUND);
+        }
+
+        $validated = $request->validate([
+            'latitude' => ['nullable', 'numeric', 'between:-90,90'],
+            'longitude' => ['nullable', 'numeric', 'between:-180,180'],
+        ]);
+
+        $reading = $sample->latestReading;
+        if (
+            !$reading
+            || ($reading->ph === null && $reading->moisture === null && $reading->temperature === null && $reading->ec === null)
+        ) {
+            return response()->json([
+                'success' => false,
+                'message' => 'At least one soil sensor measurement (pH, moisture, temperature, or EC) is required to generate a crop ML recommendation.',
+                'code' => 'TELEMETRY_REQUIRED',
+            ], Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+
+        $recommendation = DB::transaction(function () use ($sample, $reading, $validated) {
+            $sampleUpdates = [];
+            foreach (['latitude', 'longitude'] as $field) {
+                if (array_key_exists($field, $validated) && $validated[$field] !== null) {
+                    $sampleUpdates[$field] = $validated[$field];
+                }
+            }
+            if ($sampleUpdates !== []) {
+                $sample->update($sampleUpdates);
+            }
+
+            return $this->cropRecommendationService->recommend(
+                $sample,
+                $reading,
+                $sample->latestAssessment
+            );
+        });
+
+        return response()->json([
+            'success' => true,
+            'data' => (new CropRecommendationResource($recommendation))->resolve($request),
         ], Response::HTTP_CREATED);
     }
 

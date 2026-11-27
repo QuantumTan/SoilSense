@@ -60,6 +60,16 @@ class SensorReading extends Model
         return $this->hasOne(FertilizerRecommendation::class, 'reading_id')->latestOfMany();
     }
 
+    public function cropRecommendations(): HasMany
+    {
+        return $this->hasMany(CropRecommendation::class, 'reading_id');
+    }
+
+    public function latestCropRecommendation(): HasOne
+    {
+        return $this->hasOne(CropRecommendation::class, 'reading_id')->latestOfMany();
+    }
+
     public function scopeValid($query)
     {
         return $query->where('is_valid', true);

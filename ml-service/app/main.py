@@ -23,6 +23,10 @@ from fastapi.security import APIKeyHeader
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.schemas import (
+    CropModelInfoResponse,
+    CropPredictRequest,
+    CropPredictResponse,
+    CropTopPrediction,
     ErrorResponse,
     HealthResponse,
     ModelInfoResponse,
@@ -37,6 +41,15 @@ SERVICE_ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(SERVICE_ROOT / ".env", override=False)
 DEFAULT_MODEL_PATH = SERVICE_ROOT / "models" / "model.joblib"
 DEFAULT_METADATA_PATH = SERVICE_ROOT / "models" / "metadata.json"
+DEFAULT_CROP_MODEL_PATH = SERVICE_ROOT / "models" / "crop_model.joblib"
+DEFAULT_CROP_METADATA_PATH = SERVICE_ROOT / "models" / "crop_metadata.json"
+
+CROP_TRAINING_BOUNDS: dict[str, tuple[float, float, str]] = {
+    "ph": (3.5, 9.95, "pH"),
+    "temperature": (8.8, 43.7, "°C"),
+    "humidity": (14.2, 100.0, "%"),
+    "rainfall": (20.2, 298.6, "mm"),
+}
 
 TRAINING_CROP_ALIASES: dict[str, str] = {
     "sweet corn": "Maize",
@@ -119,27 +132,36 @@ def _normalize_crop(crop_raw: str, known_crops: set[str]) -> tuple[str, str | No
     return cleaned, None, warnings
 
 
-def _collect_range_warnings(row: dict[str, Any]) -> list[str]:
-    """Flag inputs that are agronomically valid but outside the synthetic training domain."""
+def _collect_range_warnings(
+    row: dict[str, Any],
+    bounds: dict[str, tuple[float, float, str]] = TRAINING_NUMERIC_BOUNDS,
+    domain_label: str = "synthetic training",
+) -> list[str]:
+    """Flag inputs that are agronomically valid but outside the training domain."""
     warnings: list[str] = []
-    for col, (low, high, unit) in TRAINING_NUMERIC_BOUNDS.items():
+    for col, (low, high, unit) in bounds.items():
         val = float(row[col])
         if val < low or val > high:
             warnings.append(
-                f"{col}={val:.2f} {unit} is outside synthetic training range [{low:.2f}, {high:.2f}] {unit}."
+                f"{col}={val:.2f} {unit} is outside {domain_label} range [{low:.2f}, {high:.2f}] {unit}."
             )
     return warnings
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Load model.joblib and metadata.json once on startup."""
+    """Load fertilizer and crop pipelines and metadata once at startup."""
     model_path = _resolve_path("MODEL_PATH", DEFAULT_MODEL_PATH)
     metadata_path = _resolve_path("METADATA_PATH", DEFAULT_METADATA_PATH)
+    crop_model_path = _resolve_path("CROP_MODEL_PATH", DEFAULT_CROP_MODEL_PATH)
+    crop_metadata_path = _resolve_path("CROP_METADATA_PATH", DEFAULT_CROP_METADATA_PATH)
 
     app.state.model = None
     app.state.metadata = None
     app.state.model_loaded = False
+    app.state.crop_model = None
+    app.state.crop_metadata = None
+    app.state.crop_model_loaded = False
 
     try:
         if not model_path.exists():
@@ -150,14 +172,29 @@ async def lifespan(app: FastAPI):
         app.state.model = joblib.load(model_path)
         app.state.metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
         app.state.model_loaded = True
-        logger.info("Loaded model %s from %s", app.state.metadata.get("selected_model"), model_path)
+        logger.info("Loaded fertilizer model %s from %s", app.state.metadata.get("selected_model"), model_path)
     except Exception:
-        logger.exception("Failed to load ML artifacts at startup")
+        logger.exception("Failed to load fertilizer ML artifacts at startup")
+
+    try:
+        if crop_model_path.exists() and crop_metadata_path.exists():
+            app.state.crop_model = joblib.load(crop_model_path)
+            app.state.crop_metadata = json.loads(crop_metadata_path.read_text(encoding="utf-8"))
+            app.state.crop_model_loaded = True
+            logger.info(
+                "Loaded crop model %s from %s",
+                app.state.crop_metadata.get("selected_model"),
+                crop_model_path,
+            )
+    except Exception:
+        logger.exception("Failed to load crop ML artifacts at startup")
 
     yield
 
     app.state.model = None
     app.state.model_loaded = False
+    app.state.crop_model = None
+    app.state.crop_model_loaded = False
 
 
 def create_app() -> FastAPI:
@@ -225,10 +262,14 @@ def create_app() -> FastAPI:
     def health(request: Request) -> HealthResponse:
         loaded = bool(getattr(request.app.state, "model_loaded", False))
         metadata = getattr(request.app.state, "metadata", None) or {}
+        crop_loaded = bool(getattr(request.app.state, "crop_model_loaded", False))
+        crop_metadata = getattr(request.app.state, "crop_metadata", None) or {}
         return HealthResponse(
-            status="ok" if loaded else "degraded",
+            status="ok" if (loaded and crop_loaded) else ("degraded" if loaded or crop_loaded else "degraded"),
             model_loaded=loaded,
             model_version=metadata.get("model_version") if loaded else None,
+            crop_model_loaded=crop_loaded,
+            crop_model_version=crop_metadata.get("model_version") if crop_loaded else None,
         )
 
     @application.get(
@@ -332,6 +373,105 @@ def create_app() -> FastAPI:
             top_predictions=top_predictions,
             model_version=meta["model_version"],
             crop_mapped_from=crop_mapped_from,
+            warnings=warnings,
+        )
+
+    @application.get(
+        "/crop-model-info",
+        response_model=CropModelInfoResponse,
+        dependencies=[Depends(verify_api_key)],
+        tags=["Crop Model"],
+    )
+    def crop_model_info(request: Request) -> CropModelInfoResponse:
+        if not getattr(request.app.state, "crop_model_loaded", False):
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Crop model artifacts are not loaded.",
+            )
+        meta: dict[str, Any] = request.app.state.crop_metadata
+        test_eval = meta.get("test_evaluation", {})
+        ablation = meta.get("ablation_comparison", {})
+        return CropModelInfoResponse(
+            model_version=meta["model_version"],
+            best_model=meta["selected_model"],
+            task=meta["task"],
+            features=meta["features"],
+            excluded_features=meta.get("excluded_features", ["N", "P", "K"]),
+            classes=meta["classes"],
+            metrics={
+                "cv_4_features_no_npk": ablation.get("production_4_features", {}),
+                "cv_7_features_with_npk": ablation.get("all_7_features_with_npk", {}),
+                "test_accuracy": test_eval.get("accuracy"),
+                "test_top3_accuracy": test_eval.get("top3_accuracy"),
+                "test_macro_f1": test_eval.get("macro_f1"),
+            },
+            dataset_name="crop_recommendation.csv",
+            trained_at_utc=meta["trained_at_utc"],
+            sklearn_version=meta["sklearn_version"],
+            low_confidence_threshold=_get_low_confidence_threshold(),
+            dataset_notes=meta.get("dataset_notes", {}),
+        )
+
+    @application.post(
+        "/predict-crop",
+        response_model=CropPredictResponse,
+        dependencies=[Depends(verify_api_key)],
+        tags=["Inference"],
+    )
+    def predict_crop(payload: CropPredictRequest, request: Request) -> CropPredictResponse:
+        if not getattr(request.app.state, "crop_model_loaded", False):
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Crop model artifacts are not loaded.",
+            )
+
+        crop_model = request.app.state.crop_model
+        meta: dict[str, Any] = request.app.state.crop_metadata
+        display_labels: dict[str, str] = meta.get("class_display_labels", {})
+
+        feature_row = {
+            "ph": payload.ph,
+            "temperature": payload.climate_temperature,
+            "humidity": payload.climate_humidity,
+            "rainfall": payload.climate_rainfall,
+        }
+        warnings = _collect_range_warnings(
+            feature_row,
+            bounds=CROP_TRAINING_BOUNDS,
+            domain_label="crop training",
+        )
+
+        input_df = pd.DataFrame([feature_row], columns=meta["features"])
+        probs = crop_model.predict_proba(input_df)[0]
+        classes = [str(c) for c in crop_model.classes_]
+        top_indices = np.argsort(probs)[::-1][:3]
+        top_predictions = [
+            CropTopPrediction(
+                crop=classes[idx],
+                display_name=display_labels.get(classes[idx], classes[idx].title()),
+                probability=round(float(probs[idx]), 6),
+            )
+            for idx in top_indices
+        ]
+
+        predicted_crop = top_predictions[0].crop
+        predicted_crop_display = top_predictions[0].display_name
+        confidence = top_predictions[0].probability
+        threshold = _get_low_confidence_threshold()
+        low_confidence = confidence < threshold
+
+        if low_confidence:
+            warnings.append(
+                f"Top crop prediction confidence ({confidence:.2f}) is below threshold ({threshold:.2f})."
+            )
+
+        return CropPredictResponse(
+            predicted_crop=predicted_crop,
+            predicted_crop_display=predicted_crop_display,
+            confidence=confidence,
+            low_confidence=low_confidence,
+            top_predictions=top_predictions,
+            model_version=meta["model_version"],
             warnings=warnings,
         )
 
