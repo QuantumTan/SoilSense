@@ -43,8 +43,8 @@
         <div class="sensor-trend-head">
             <div>
                 <span class="section-kicker">4-sensor telemetry trends</span>
-                <h2>Soil Sensor Trend Lines (pH, EC, Moisture &amp; Temperature)</h2>
-                <p>Chronological 4-sensor measurements across recorded samples: pH and EC (mS/cm) on the left axis; Moisture (%) and Temperature (°C) on the right axis.</p>
+                <h2>Soil Sensor Trend Lines: how pH, EC, moisture, and temperature moved</h2>
+                <p>pH and EC (mS/cm) on the left axis; Moisture (%) and Temperature (°C) on the right axis.</p>
             </div>
             <div class="sensor-pills">
                 <span class="sensor-pill"><i class="dot-ph" aria-hidden="true"></i> Soil pH</span>

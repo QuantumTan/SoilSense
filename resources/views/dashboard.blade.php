@@ -17,7 +17,6 @@
             <p>Monitor measured conditions and evaluate crop candidates with transparent evidence.</p>
         </div>
         <div class="updated">
-            <span class="status-pulse {{ $latestSample ? '' : 'offline' }}" aria-hidden="true"></span>
             <div>
                 <b>Latest sample</b>
                 <small>{{ $latestSample ? $latestSample->collected_at->format('M d, Y · g:i A') : 'No samples recorded' }}</small>
@@ -153,7 +152,7 @@
             <div class="card-header">
                 <div>
                     <span class="section-kicker">Historical readings</span>
-                    <h2>Soil pH trend</h2>
+                    <h2>How soil pH shifted across recent samples</h2>
                 </div>
                 <select aria-label="Trend time window" id="trendRangeSelect">
                     <option value="14">Last 14 days</option>

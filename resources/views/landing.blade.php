@@ -4,19 +4,13 @@
     <!-- Hero Section -->
     <section class="hero">
         <div class="hero-copy">
-            <span class="eyebrow">
-                <span class="status-pulse" aria-hidden="true"></span>
-                IoT-powered soil intelligence
-            </span>
+            <span class="section-kicker eyebrow">IoT soil monitoring · Philippines</span>
             <h1>Know Your Soil.<br /><em>Choose the Right Crops.</em></h1>
             <p>Turn sensor readings into clear soil insights, fertilizer guidance, and transparent crop recommendations, designed for farmers, students, and agricultural researchers.</p>
 
             <div class="hero-actions">
-                <a href="{{ route('analysis') }}" class="btn btn-primary">
-                    <span>Analyze soil</span>
-                    <x-icon name="chevron" :size="16" />
-                </a>
-                <a href="#features" class="btn btn-secondary">Explore features</a>
+                <a href="{{ route('analysis') }}" class="btn btn-primary">Run a soil test</a>
+                <a href="#features" class="btn btn-secondary">Review capabilities</a>
             </div>
 
             <div class="hero-proof">

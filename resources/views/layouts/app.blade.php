@@ -113,14 +113,11 @@
                         <x-icon name="menu" :size="20" />
                     </button>
                     <div>
-                        <small>SoilSense / {{ $title ?? 'Overview' }}</small>
+                        <small>SoilSense Workspace</small>
                         <strong>{{ $title ?? 'Overview' }}</strong>
                     </div>
                 </div>
                 <div class="header-actions">
-                    <a href="{{ route('device') }}" class="header-device-link" aria-label="Device status: {{ ucfirst($navDeviceStatus) }}">
-                        <x-badge :tone="$navDeviceBadgeTone">Device {{ $navDeviceStatus }}</x-badge>
-                    </a>
                     <a href="{{ route('analysis') }}" class="btn btn-primary header-new-test" aria-label="New Soil Test">
                         <x-icon name="plus" :size="18" />
                         <span class="header-cta-label">New Soil Test</span>
