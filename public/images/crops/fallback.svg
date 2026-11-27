@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="240" viewBox="0 0 400 240" role="img" aria-label="Plant illustration placeholder">
+  <rect width="400" height="240" fill="#edf7ef"/>
+  <path d="M200 185V96" stroke="#166534" stroke-width="6" stroke-linecap="round"/>
+  <path d="M200 132c-34-4-56-28-54-56 32 0 54 22 54 56Z" fill="#22c55e" opacity="0.85"/>
+  <path d="M200 112c34-6 56-30 52-58-32 2-52 24-52 58Z" fill="#166534" opacity="0.9"/>
+</svg>

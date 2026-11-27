@@ -12,6 +12,7 @@ use App\Models\SoilSample;
 use App\Models\User;
 use App\Services\CropRecommendationService;
 use App\Services\FertilizerRecommendationService;
+use App\Services\PostFertilizerCropSimulator;
 use App\Services\SoilAssessmentService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -41,7 +42,9 @@ class SoilSenseController extends Controller
             ];
         });
 
-        return view('landing', compact('crops'));
+        $cropCount = CropProfile::count();
+
+        return view('landing', compact('crops', 'cropCount'));
     }
 
     /**
@@ -436,9 +439,35 @@ class SoilSenseController extends Controller
             });
         }
 
-        $crops = $query->get()->map(function ($crop) use ($latestAssessment, $latestReading) {
+        $mlScoreByCrop = [];
+        if ($latestCropRecommendation && is_array($latestCropRecommendation->top_predictions)) {
+            foreach ($latestCropRecommendation->top_predictions as $pred) {
+                $candidateName = $pred['catalog_crop_name'] ?? ($pred['display_name'] ?? ($pred['crop'] ?? null));
+                if (!$candidateName) {
+                    continue;
+                }
+                $key = strtolower(trim((string) $candidateName));
+                $mlScoreByCrop[$key] = [
+                    'probability' => round(((float) ($pred['probability'] ?? 0)) * 100, 1),
+                    'guardrail_status' => $pred['guardrail_status'] ?? 'caution',
+                ];
+            }
+        }
+
+        $seaFocusCrops = [
+            'Rice', 'Coconut', 'Banana', 'Mango', 'Papaya', 'Pineapple', 'Mungbean',
+            'Cassava', 'Sweet Potato', 'Taro', 'Peanut', 'Soybean', 'Water Spinach',
+            'Coffee', 'Cacao', 'Sugarcane', 'Ginger', 'Onion', 'Garlic', 'Moringa',
+            'Guava', 'Jackfruit', 'Calamansi', 'Watermelon', 'Pechay', 'Sitaw', 'Okra',
+            'Eggplant', 'Bitter Gourd',
+        ];
+
+        $crops = $query->get()->map(function ($crop) use ($latestAssessment, $latestReading, $mlScoreByCrop, $seaFocusCrops) {
             $req = $crop->requirements;
             $eval = $latestAssessment?->cropEvaluations->firstWhere('crop_profile_id', $crop->id);
+            $mlMatch = $mlScoreByCrop[strtolower($crop->name)] ?? null;
+            $baseScore = (float) ($eval?->match_score ?? 0);
+            $mlBoost = $mlMatch ? ($mlMatch['probability'] * 0.25) : 0.0;
 
             return [
                 'name' => $crop->name,
@@ -459,15 +488,30 @@ class SoilSenseController extends Controller
                 'limit' => $eval?->limiting_factors ?? 'Moisture is uncalibrated; EC and nutrients unassessed',
                 'image' => $crop->image_url,
                 'score' => $eval?->match_score,
+                'is_ml_match' => $mlMatch !== null,
+                'ml_probability' => $mlMatch['probability'] ?? 0,
+                'ml_guardrail' => $mlMatch['guardrail_status'] ?? null,
+                'combined_score' => round($baseScore + $mlBoost, 1),
+                'is_sea_focus' => in_array($crop->name, $seaFocusCrops, true),
             ];
-        })->toArray();
+        })->sort(function ($a, $b) {
+            $scoreCmp = ($b['score'] ?? -1) <=> ($a['score'] ?? -1);
+            if ($scoreCmp !== 0) {
+                return $scoreCmp;
+            }
+            return strcmp($a['name'], $b['name']);
+        })->values()->toArray();
 
         $usableParams = (int) ($latestAssessment?->usable_parameters_count ?? 0);
         $totalParams = (int) ($latestAssessment?->total_parameters_count ?? 4);
+        $categories = CropProfile::distinct()->orderBy('category')->pluck('category')->filter()->values()->all();
+        $bestSuitableCount = collect($crops)->whereIn('status', ['Strong Match', 'Potential Match'])->count();
 
         return view('crops', [
             'title' => 'Crop Recommendations',
             'crops' => $crops,
+            'categories' => $categories,
+            'bestSuitableCount' => $bestSuitableCount,
             'latestSample' => $latestSample,
             'latestCropRecommendation' => $latestCropRecommendation,
             'usableParams' => $usableParams,
@@ -641,7 +685,32 @@ class SoilSenseController extends Controller
             }
         }
 
-        $cropOptions = CropProfile::orderBy('name')->pluck('name')->all();
+        $allCrops = CropProfile::with('requirements')->orderBy('name')->get();
+        $cropOptions = $allCrops->pluck('name')->all();
+
+        $cropImages = [];
+        foreach ($allCrops as $cropItem) {
+            $cropImages[strtolower($cropItem->name)] = $cropItem->image_url;
+        }
+        foreach (config('crop_ml.guardrails', []) as $mlKey => $rule) {
+            $alias = strtolower((string) ($rule['catalog_alias'] ?? $mlKey));
+            if (isset($cropImages[$alias])) {
+                $cropImages[strtolower((string) $mlKey)] = $cropImages[$alias];
+            }
+        }
+
+        $postFertilizerSimulation = null;
+        try {
+            $postFertilizerSimulation = app(PostFertilizerCropSimulator::class)->simulate(
+                $sample,
+                $reading,
+                $fertilizerRecommendation,
+                $cropRecommendation,
+                $allCrops
+            );
+        } catch (\Throwable $e) {
+            $postFertilizerSimulation = null;
+        }
 
         return view('report', [
             'title' => 'Assessment Report',
@@ -653,6 +722,8 @@ class SoilSenseController extends Controller
             'cropRecommendation' => $cropRecommendation,
             'lowConfidenceThreshold' => (float) config('fertilizer.ml_service.low_confidence_threshold', 0.55),
             'cropOptions' => $cropOptions,
+            'cropImages' => $cropImages,
+            'postFertilizerSimulation' => $postFertilizerSimulation,
             'crops' => $crops,
             'measurements' => $measurements,
         ]);

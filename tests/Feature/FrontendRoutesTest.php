@@ -94,7 +94,7 @@ class FrontendRoutesTest extends TestCase
         $this->get('/')
             ->assertStatus(200)
             ->assertSee('id="publicNavDrawer"', false)
-            ->assertSee('16');
+            ->assertSee((string) \App\Models\CropProfile::count());
 
         $this->get('/dashboard')
             ->assertStatus(200)

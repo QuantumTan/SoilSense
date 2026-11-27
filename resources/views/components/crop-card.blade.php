@@ -13,8 +13,10 @@
 
 <article class="crop-card card">
     <div class="crop-image">
-        <img src="{{ $crop['image'] ?? 'https://images.unsplash.com/photo-1592924357228-91a4daadcfea?auto=format&fit=crop&q=80&w=800' }}" alt="{{ $crop['name'] }} growing in a farm" loading="lazy" decoding="async">
-        <span class="sim-label">{{ $measuredPh !== null ? 'Evaluated profile' : 'Reference profile' }}</span>
+        <img src="{{ $crop['image'] ?? '/images/crops/fallback.svg' }}" alt="{{ $crop['name'] }} growing in a farm" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='/images/crops/fallback.svg';">
+        <span class="sim-label">
+            {{ $measuredPh !== null ? 'Evaluated profile' : 'Reference profile' }}{{ !empty($crop['is_ml_match']) ? ' · ML ' . number_format((float) ($crop['ml_probability'] ?? 0), 0) . '%' : '' }}
+        </span>
     </div>
     <div class="crop-body">
         <div class="crop-heading">

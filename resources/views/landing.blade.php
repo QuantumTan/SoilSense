@@ -55,7 +55,7 @@
     <section class="trust-strip">
         <span>Built for transparent agricultural decisions</span>
         <div><b>4</b><small>supported sensors</small></div>
-        <div><b>16</b><small>documented crop profiles</small></div>
+        <div><b>{{ $cropCount ?? 40 }}</b><small>documented crop profiles</small></div>
         <div><b>100%</b><small>traceable sample data</small></div>
         <div><b>0</b><small>unsupported health claims</small></div>
     </section>

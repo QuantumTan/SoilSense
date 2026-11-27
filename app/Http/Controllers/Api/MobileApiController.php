@@ -15,6 +15,7 @@ use App\Models\User;
 use App\Services\CropRecommendationService;
 use App\Services\CropSuitabilityService;
 use App\Services\FertilizerRecommendationService;
+use App\Services\PostFertilizerCropSimulator;
 use App\Services\SoilAssessmentService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -28,7 +29,8 @@ class MobileApiController extends Controller
         protected SoilAssessmentService $soilAssessmentService,
         protected CropSuitabilityService $cropSuitabilityService,
         protected FertilizerRecommendationService $fertilizerRecommendationService,
-        protected CropRecommendationService $cropRecommendationService
+        protected CropRecommendationService $cropRecommendationService,
+        protected PostFertilizerCropSimulator $postFertilizerCropSimulator
     ) {}
 
     /**
@@ -610,6 +612,18 @@ class MobileApiController extends Controller
             return $data;
         }) ?? [];
 
+        $postFertilizerProjection = null;
+        try {
+            $postFertilizerProjection = $this->postFertilizerCropSimulator->simulate(
+                $sample,
+                $reading,
+                $fertilizerRecommendation,
+                $cropRecommendation
+            );
+        } catch (\Throwable $e) {
+            $postFertilizerProjection = null;
+        }
+
         return response()->json([
             'success' => true,
             'data' => [
@@ -630,6 +644,7 @@ class MobileApiController extends Controller
                 'crop_ml_recommendation' => $cropRecommendation
                     ? (new CropRecommendationResource($cropRecommendation))->resolve(request())
                     : null,
+                'post_fertilizer_projection' => $postFertilizerProjection,
             ],
         ]);
     }

@@ -209,4 +209,51 @@ class CropRecommendationIntegrationTest extends TestCase
         $postResp->assertStatus(201)
             ->assertJsonPath('success', true);
     }
+
+    public function test_sea_crop_catalog_is_seeded_to_40_crops_with_best_suitable_filters(): void
+    {
+        $this->assertSame(40, \App\Models\CropProfile::count());
+
+        $resp = $this->get('/crops');
+        $resp->assertStatus(200)
+            ->assertSee('40 crops')
+            ->assertSee('Best &amp; Suitable Only', false)
+            ->assertSee('ML + Climate Picks', false)
+            ->assertSee('Southeast Asian Crops', false)
+            ->assertSee('Tropical &amp; tree fruits', false)
+            ->assertSee('Beverage &amp; spice crops', false)
+            ->assertSee('/images/crops/rice.jpg', false)
+            ->assertSee('/images/crops/mango.jpg', false)
+            ->assertSee('/images/crops/cacao.jpg', false);
+    }
+
+    public function test_report_renders_ml_thumbnails_and_post_fertilizer_projection(): void
+    {
+        $this->fakeAllExternalApis();
+
+        $reportResp = $this->get('/report/SS-2025-016');
+        $reportResp->assertStatus(200)
+            ->assertSee('id="postFertilizerCropSection"', false)
+            ->assertSee('class="crop-ml-thumb"', false)
+            ->assertSee('Projected Crop Suitability After', false);
+
+        $apiResp = $this->getJson('/api/v1/mobile/reports/SS-2025-016');
+
+        $apiResp->assertStatus(200)
+            ->assertJsonStructure([
+                'success',
+                'data' => [
+                    'post_fertilizer_projection' => [
+                        'fertilizer',
+                        'before_ph',
+                        'after_ph',
+                        'before_ec',
+                        'after_ec',
+                        'unlocked_crops',
+                        'top_post_treatment_crops',
+                        'salinity_warnings',
+                    ],
+                ],
+            ]);
+    }
 }

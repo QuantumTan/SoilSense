@@ -216,10 +216,15 @@
                                 $gLabel = $gStatus === 'aligned' ? 'Aligned' : ($gStatus === 'conflict' ? 'Conflict' : 'Caution');
                                 $conflicts = is_array($entry['conflict_reasons'] ?? null) ? $entry['conflict_reasons'] : [];
                                 $catalogName = $entry['catalog_crop_name'] ?? null;
+                                $mlKey = strtolower((string) ($entry['crop'] ?? ''));
+                                $thumbUrl = ($catalogName && isset($cropImages[strtolower($catalogName)]))
+                                    ? $cropImages[strtolower($catalogName)]
+                                    : ($cropImages[$mlKey] ?? '/images/crops/fallback.svg');
                             @endphp
                             <div class="crop-ml-row">
                                 <div class="pred-row-head">
-                                    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                                    <div class="crop-ml-ident">
+                                        <img class="crop-ml-thumb" src="{{ $thumbUrl }}" alt="{{ $entry['display_name'] ?? 'Crop' }}" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='/images/crops/fallback.svg';">
                                         <b>{{ $idx + 1 }}. {{ $entry['display_name'] ?? 'Crop' }}</b>
                                         <x-badge :tone="$gTone">{{ $gLabel }}</x-badge>
                                         @if($catalogName)
@@ -540,6 +545,129 @@
             </span>
         </div>
     </section>
+
+    @if(!empty($postFertilizerSimulation))
+        @php
+            $sim = $postFertilizerSimulation;
+            $unlockedCrops = $sim['unlocked_crops'] ?? [];
+            $postTopCrops = $sim['top_post_treatment_crops'] ?? [];
+            $salinityWarnings = $sim['salinity_warnings'] ?? [];
+            $projectedMlTop = is_array($sim['projected_ml']['top_predictions'] ?? null)
+                ? array_slice($sim['projected_ml']['top_predictions'], 0, 3)
+                : [];
+            $phDeltaSign = ($sim['ph_delta'] ?? 0) > 0 ? '+' : '';
+            $ecDeltaSign = ($sim['ec_delta'] ?? 0) > 0 ? '+' : '';
+        @endphp
+        <section class="card result-recommendations" id="postFertilizerCropSection">
+            <div class="card-header">
+                <div>
+                    <span class="section-kicker">Post-fertilizer suitability outlook</span>
+                    <h2>Projected Crop Suitability After {{ $sim['fertilizer'] }}</h2>
+                </div>
+                <div class="fertilizer-badges">
+                    <x-badge tone="green">Initial dose: {{ number_format((float) ($sim['first_application_kg_ha'] ?? 0), 1) }} kg/ha</x-badge>
+                    @if(count($unlockedCrops) > 0)
+                        <x-badge tone="amber">{{ count($unlockedCrops) }} crop{{ count($unlockedCrops) === 1 ? '' : 's' }} improved</x-badge>
+                    @endif
+                </div>
+            </div>
+
+            <div class="sim-shift-strip">
+                <div>
+                    <small>Estimated Soil pH Shift</small>
+                    <b>
+                        {{ $sim['before_ph'] !== null ? number_format((float) $sim['before_ph'], 1) : 'N/A' }}
+                        &rarr;
+                        {{ $sim['after_ph'] !== null ? number_format((float) $sim['after_ph'], 1) : 'N/A' }}
+                        <span class="sim-delta">({{ $phDeltaSign }}{{ number_format((float) ($sim['ph_delta'] ?? 0), 2) }})</span>
+                    </b>
+                </div>
+                <div>
+                    <small>Estimated Root-Zone EC Shift</small>
+                    <b>
+                        {{ $sim['before_ec'] !== null ? number_format((float) $sim['before_ec'], 2) : 'N/A' }}
+                        &rarr;
+                        {{ $sim['after_ec'] !== null ? number_format((float) $sim['after_ec'], 2) : 'N/A' }} mS/cm
+                        <span class="sim-delta">({{ $ecDeltaSign }}{{ number_format((float) ($sim['ec_delta'] ?? 0), 2) }})</span>
+                    </b>
+                </div>
+                <div class="sim-mechanism">
+                    <small>Modeled soil chemistry response</small>
+                    <p>{{ $sim['mechanism_note'] }}</p>
+                </div>
+            </div>
+
+            @if(!empty($salinityWarnings))
+                <div class="notice warning" style="margin-bottom: 16px;">
+                    <x-icon name="warning" />
+                    <div>
+                        <b>Salinity monitoring alert</b>
+                        <span>
+                            Projected root-zone EC ({{ number_format((float) ($sim['after_ec'] ?? 0), 2) }} mS/cm) approaches or exceeds salt tolerance thresholds for
+                            {{ implode(', ', array_map(fn ($w) => $w['name'] . ' (max ' . number_format((float) $w['max_ec'], 1) . ' mS/cm)', $salinityWarnings)) }}.
+                            Split application or irrigate cleanly after application.
+                        </span>
+                    </div>
+                </div>
+            @endif
+
+            <div class="fertilizer-grid">
+                <div class="fert-panel">
+                    <h3>Crops unlocked or improved after treatment</h3>
+                    @if(!empty($unlockedCrops))
+                        <div class="unlock-list">
+                            @foreach($unlockedCrops as $uCrop)
+                                <a href="{{ route('crop.detail', ['name' => strtolower(str_replace(' ', '-', $uCrop['name']))]) }}" class="unlock-item">
+                                    <img class="crop-ml-thumb" src="{{ $uCrop['image'] ?? '/images/crops/fallback.svg' }}" alt="{{ $uCrop['name'] }}" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='/images/crops/fallback.svg';">
+                                    <div class="unlock-meta">
+                                        <b>{{ $uCrop['name'] }}</b>
+                                        <small>{{ $uCrop['before_tier'] }} &rarr; {{ $uCrop['after_tier'] }}</small>
+                                    </div>
+                                    <x-badge tone="green">+{{ number_format((float) ($uCrop['score_gain'] ?? 0), 1) }} pts</x-badge>
+                                </a>
+                            @endforeach
+                        </div>
+                    @else
+                        <p class="sim-empty-note">Existing Strong Match crops hold steady under the estimated chemistry shift, with no tier upgrades needed from this pH/EC adjustment.</p>
+                    @endif
+                </div>
+
+                <div class="fert-panel">
+                    <h3>Top suitable crops post-treatment</h3>
+                    @if(!empty($postTopCrops))
+                        <div class="unlock-list">
+                            @foreach($postTopCrops as $pCrop)
+                                <a href="{{ route('crop.detail', ['name' => strtolower(str_replace(' ', '-', $pCrop['name']))]) }}" class="unlock-item">
+                                    <img class="crop-ml-thumb" src="{{ $pCrop['image'] ?? '/images/crops/fallback.svg' }}" alt="{{ $pCrop['name'] }}" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='/images/crops/fallback.svg';">
+                                    <div class="unlock-meta">
+                                        <b>{{ $pCrop['name'] }}</b>
+                                        <small>{{ $pCrop['category'] ?? 'Catalog crop' }} · {{ number_format((float) ($pCrop['score'] ?? 0), 0) }}% fit</small>
+                                    </div>
+                                    <x-badge :tone="$pCrop['tone'] ?? 'green'">{{ $pCrop['tier'] }}</x-badge>
+                                </a>
+                            @endforeach
+                        </div>
+                    @else
+                        <p class="sim-empty-note">Calibrate moisture or record additional soil telemetry to rank post-treatment suitability tiers.</p>
+                    @endif
+
+                    @if(!empty($projectedMlTop))
+                        <div class="sim-ml-sub">
+                            <small><b>Projected ML + Climate Top-3:</b></small>
+                            <span>{{ implode(' · ', array_map(fn ($p) => ($p['display_name'] ?? $p['crop'] ?? '') . ' (' . round(((float) ($p['probability'] ?? 0)) * 100, 0) . '%)', $projectedMlTop)) }}</span>
+                        </div>
+                    @endif
+                </div>
+            </div>
+
+            <div class="agronomic-disclaimer" role="note" style="margin-top: 16px;">
+                <x-icon name="flask" :size="16" />
+                <span>
+                    <b>Simulation Scope Notice:</b> Post-treatment projections estimate short-term pH buffering and soluble-salt EC response from your current 4-sensor reading and initial recommended dose. Soil nutrient levels (N-P-K) are not measured by SoilSense sensors, so re-test soil telemetry after application before planting.
+                </span>
+            </div>
+        </section>
+    @endif
 
     <!-- Parameter Interpretation & Missing Information Grid -->
     <div class="detail-grid report-details">
