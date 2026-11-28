@@ -15,7 +15,7 @@ class SoilSampleSeeder extends Seeder
     public function run(): void
     {
         $device = IotDevice::where('device_uid', 'ESP32-01')->first();
-        $user = User::first();
+        $user = User::where('email', 'juan@example.edu.ph')->first() ?? User::first();
         $assessmentService = app(SoilAssessmentService::class);
 
         // 1. Primary demo sample: SS-2025-018

@@ -33,7 +33,7 @@ class PredictRequest(BaseModel):
     )
     moisture: float = Field(..., ge=0.0, le=100.0, description="Calibrated soil moisture (%)")
     temperature: float = Field(..., ge=-10.0, le=60.0, description="Soil temperature (°C)")
-    crop: str = Field(..., min_length=1, max_length=64, description="Target SoilSense crop name")
+    crop: str = Field(..., min_length=1, max_length=100, description="Target SoilSense crop name")
     soil_type: SoilTypeLiteral = Field(
         default="Loamy",
         description="Soil texture class (Clay, Loamy, Sandy, Silt); defaults to Loamy",

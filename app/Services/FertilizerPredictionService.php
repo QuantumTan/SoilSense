@@ -4,12 +4,17 @@ namespace App\Services;
 
 use App\Models\SensorReading;
 use App\Models\SoilSample;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\RequestException;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
 
 class FertilizerPredictionService
 {
     public const FALLBACK_MODEL_VERSION = 'rule-fallback-v1';
+    public const CIRCUIT_BREAKER_KEY = 'ml:service:down';
 
     private const SOIL_TYPE_MAP = [
         'clay' => 'Clay',
@@ -58,7 +63,7 @@ class FertilizerPredictionService
 
         [$mappedCrop, $cropMappedFrom] = $this->mapCropForModel($cleanedCrop);
         $resolvedSoilType = $this->normalizeSoilType(
-            $soilType ?? $sample?->soil_type ?? $reading->soilSample?->soil_type
+            $soilType ?? ($sample !== null ? $sample->soil_type : $reading->soilSample?->soil_type)
         );
 
         // Missing 4-sensor telemetry -> deterministic 4-sensor rule fallback (no HTTP call)
@@ -100,6 +105,18 @@ class FertilizerPredictionService
         $timeoutSeconds = max(1, (int) ($mlConfig['timeout_seconds'] ?? 5));
         $retryTimes = max(0, (int) ($mlConfig['retry_times'] ?? 1));
         $threshold = (float) ($mlConfig['low_confidence_threshold'] ?? 0.55);
+        $cooldownSeconds = max(
+            0,
+            (int) ($mlConfig['circuit_breaker_seconds'] ?? config('crop_ml.ml_service.circuit_breaker_seconds', 60))
+        );
+
+        if ($cooldownSeconds > 0 && Cache::has(self::CIRCUIT_BREAKER_KEY)) {
+            return $this->buildFallbackPrediction(
+                $reading,
+                $cropMappedFrom,
+                'ML service is temporarily cooling down after a prior failure; using deterministic 4-sensor rule fallback.'
+            );
+        }
 
         $payload = [
             'ph' => (float) $reading->ph,
@@ -109,6 +126,8 @@ class FertilizerPredictionService
             'crop' => $mappedCrop,
             'soil_type' => $resolvedSoilType,
         ];
+
+        $endpoint = "{$baseUrl}/predict";
 
         try {
             $connectTimeout = min(2, $timeoutSeconds);
@@ -121,25 +140,69 @@ class FertilizerPredictionService
                 $request = $request->retry(
                     1 + $retryTimes,
                     10,
-                    fn (\Exception $e) => !($e instanceof \Illuminate\Http\Client\ConnectionException),
+                    fn (\Exception $e) => $e instanceof ConnectionException
+                        || ($e instanceof RequestException && ($e->response->serverError() || $e->response->status() === 429)),
                     throw: false
                 );
             }
 
-            $response = $request->post("{$baseUrl}/predict", $payload);
-        } catch (\Throwable $e) {
+            $response = $request->post($endpoint, $payload);
+        } catch (ConnectionException $e) {
+            Log::warning('Fertilizer ML service connection failed', [
+                'sample_id' => $sample?->id,
+                'reading_id' => $reading->id,
+                'endpoint' => $endpoint,
+                'exception' => $e::class,
+                'message' => $e->getMessage(),
+            ]);
+
+            if ($cooldownSeconds > 0) {
+                Cache::put(self::CIRCUIT_BREAKER_KEY, true, $cooldownSeconds);
+            }
+
             return $this->buildFallbackPrediction(
                 $reading,
                 $cropMappedFrom,
-                'ML service request failed: ' . $e->getMessage()
+                'ML fertilizer service connection timed out or could not be reached; using deterministic 4-sensor rule fallback.'
+            );
+        } catch (\Throwable $e) {
+            Log::error('Unexpected error calling fertilizer ML service', [
+                'sample_id' => $sample?->id,
+                'reading_id' => $reading->id,
+                'endpoint' => $endpoint,
+                'exception' => $e::class,
+                'message' => $e->getMessage(),
+            ]);
+
+            if ($cooldownSeconds > 0) {
+                Cache::put(self::CIRCUIT_BREAKER_KEY, true, $cooldownSeconds);
+            }
+
+            return $this->buildFallbackPrediction(
+                $reading,
+                $cropMappedFrom,
+                'ML fertilizer service encountered an unexpected error; using deterministic 4-sensor rule fallback.'
             );
         }
 
         if (!$response->successful()) {
+            $status = $response->status();
+            $logLevel = in_array($status, [401, 403], true) ? 'error' : 'warning';
+            Log::{$logLevel}('Fertilizer ML service returned unsuccessful HTTP status', [
+                'sample_id' => $sample?->id,
+                'reading_id' => $reading->id,
+                'endpoint' => $endpoint,
+                'status' => $status,
+            ]);
+
+            if ($cooldownSeconds > 0 && ($response->serverError() || $status === 429)) {
+                Cache::put(self::CIRCUIT_BREAKER_KEY, true, $cooldownSeconds);
+            }
+
             return $this->buildFallbackPrediction(
                 $reading,
                 $cropMappedFrom,
-                sprintf('ML service returned HTTP %d.', $response->status())
+                sprintf('ML service returned HTTP %d.', $status)
             );
         }
 

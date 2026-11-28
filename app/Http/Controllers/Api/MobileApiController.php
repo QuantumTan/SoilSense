@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\SoilSenseController;
 use App\Http\Requests\StoreSoilSampleRequest;
 use App\Http\Resources\CropRecommendationResource;
 use App\Http\Resources\FertilizerRecommendationResource;
@@ -11,7 +12,6 @@ use App\Models\IotDevice;
 use App\Models\SensorReading;
 use App\Models\SoilAssessment;
 use App\Models\SoilSample;
-use App\Models\User;
 use App\Services\CropRecommendationService;
 use App\Services\CropSuitabilityService;
 use App\Services\FertilizerRecommendationService;
@@ -20,7 +20,10 @@ use App\Services\SoilAssessmentService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\Response;
 
 class MobileApiController extends Controller
@@ -34,74 +37,34 @@ class MobileApiController extends Controller
     ) {}
 
     /**
-     * Mobile Dashboard Overview
-     *
-     * Returns structured, UI-ready data for Flutter mobile widgets:
-     * - Status cards for pH, moisture, temperature, EC with badges and tones
-     * - Device telemetry and connection status
-     * - Top recommended crops based on latest soil sample
-     * - Recent samples list
+     * Mobile Dashboard Overview scoped to the authenticated user.
      */
-    public function dashboard(): JsonResponse
+    public function dashboard(Request $request): JsonResponse
     {
+        $user = $request->user();
+
         $latestSample = SoilSample::with([
             'latestReading',
             'latestAssessment.cropEvaluations.crop.requirements',
             'device',
-        ])->latest('collected_at')->first();
+        ])
+            ->where('user_id', $user->id)
+            ->latest('collected_at')
+            ->first();
 
         $reading = $latestSample?->latestReading;
         $assessment = $latestSample?->latestAssessment;
 
-        // Structured measurements designed for Flutter dashboard cards
-        $measurements = [
-            'ph' => [
-                'name' => 'Soil pH',
-                'value' => $reading && $reading->ph !== null ? (float) number_format($reading->ph, 2) : null,
-                'display_value' => $reading && $reading->ph !== null ? number_format($reading->ph, 1) : 'Pending',
-                'unit' => 'pH',
-                'badge' => $reading && $reading->ph !== null ? 'In range' : 'Not measured',
-                'tone' => $reading && $reading->ph !== null ? 'green' : 'gray',
-                'meta' => $reading && $reading->ph !== null ? 'Calibrated reading' : 'No sensor data',
-                'last_updated' => $reading?->recorded_at?->diffForHumans(),
-            ],
-            'moisture' => [
-                'name' => 'Soil Moisture',
-                'value' => $reading && $reading->moisture !== null ? (float) round($reading->moisture) : null,
-                'display_value' => $reading && $reading->moisture !== null ? (string) round($reading->moisture) : 'Pending',
-                'unit' => $reading?->moisture_unit ?? '%',
-                'badge' => $reading && $reading->moisture_unit === 'raw index' ? 'Uncalibrated' : ($reading && $reading->moisture !== null ? 'Optimal' : 'Missing'),
-                'tone' => $reading && $reading->moisture_unit === 'raw index' ? 'amber' : ($reading && $reading->moisture !== null ? 'green' : 'gray'),
-                'meta' => $reading && $reading->moisture_unit === 'raw index' ? 'Raw analog sensor index' : 'Calibrated volumetric moisture',
-                'last_updated' => $reading?->recorded_at?->diffForHumans(),
-            ],
-            'temperature' => [
-                'name' => 'Soil Temperature',
-                'value' => $reading && $reading->temperature !== null ? (float) round($reading->temperature, 1) : null,
-                'display_value' => $reading && $reading->temperature !== null ? (string) round($reading->temperature) : 'Pending',
-                'unit' => '°C',
-                'badge' => $reading && $reading->temperature !== null ? 'Available' : 'Missing',
-                'tone' => $reading && $reading->temperature !== null ? 'green' : 'gray',
-                'meta' => $reading && $reading->temperature !== null ? 'Thermal sensor valid' : 'No sensor data',
-                'last_updated' => $reading?->recorded_at?->diffForHumans(),
-            ],
-            'ec' => [
-                'name' => 'Electrical Conductivity',
-                'value' => $reading && $reading->ec !== null ? (float) number_format($reading->ec, 2) : null,
-                'display_value' => $reading && $reading->ec !== null ? number_format($reading->ec, 2) : 'Pending',
-                'unit' => $reading?->ec_unit ?? 'mS/cm',
-                'badge' => $reading && $reading->ec !== null ? 'Normal Salinity' : 'Not measured',
-                'tone' => $reading && $reading->ec !== null ? 'green' : 'gray',
-                'meta' => $reading && $reading->ec !== null ? 'EC measurement valid' : 'Awaiting sensor reading',
-                'last_updated' => $reading?->recorded_at?->diffForHumans(),
-            ],
-        ];
+        $measurements = SoilSenseController::formatMobileMeasurements($reading, $this->soilAssessmentService);
 
-        // Crop Suitability Evaluations
         $crops = [];
         if ($assessment && $assessment->cropEvaluations->isNotEmpty()) {
-            foreach ($assessment->cropEvaluations->take(6) as $eval) {
+            $sortedEvals = SoilSenseController::sortEvaluations($assessment->cropEvaluations)->take(6);
+            foreach ($sortedEvals as $eval) {
                 $crop = $eval->crop;
+                if (!$crop) {
+                    continue;
+                }
                 $req = $crop->requirements;
                 $crops[] = [
                     'id' => $crop->id,
@@ -118,13 +81,14 @@ class MobileApiController extends Controller
         } else {
             $crops = CropProfile::with('requirements')->take(6)->get()->map(function ($crop) {
                 $req = $crop->requirements;
+
                 return [
                     'id' => $crop->id,
                     'name' => $crop->name,
                     'scientific_name' => $crop->scientific_name,
                     'ph_range' => $req ? "pH {$req->min_ph}–{$req->max_ph}" : 'Pending',
-                    'suitability_tier' => 'Potential Match',
-                    'tone' => 'green',
+                    'suitability_tier' => CropSuitabilityService::TIER_INSUFFICIENT_DATA,
+                    'tone' => CropSuitabilityService::TONE_GRAY,
                     'supporting_factors' => 'Baseline agronomic profile',
                     'limiting_factors' => 'Awaiting active sample evaluation',
                     'image_url' => $crop->image_url,
@@ -132,8 +96,12 @@ class MobileApiController extends Controller
             })->toArray();
         }
 
-        // Active Device Status (most recently active real device, honest empty state when empty)
-        $device = IotDevice::whereNotNull('last_seen_at')->latest('last_seen_at')->first() ?? IotDevice::latest('id')->first();
+        $device = IotDevice::where('user_id', $user->id)
+            ->whereNotNull('last_seen_at')
+            ->latest('last_seen_at')
+            ->first()
+            ?? IotDevice::where('user_id', $user->id)->latest('id')->first();
+
         $deviceData = $device ? [
             'id' => $device->id,
             'uid' => $device->device_uid,
@@ -145,20 +113,25 @@ class MobileApiController extends Controller
             'last_seen_at' => $device->last_seen_at?->toIso8601String(),
         ] : null;
 
-        // Recent Samples
-        $recentSamples = SoilSample::with(['latestReading'])->latest('collected_at')->take(4)->get()->map(function ($s) {
-            $r = $s->latestReading;
-            return [
-                'id' => $s->id,
-                'sample_code' => $s->sample_code,
-                'name' => $s->name,
-                'location' => $s->location ?? 'Unspecified',
-                'collected_at' => $s->collected_at->format('M d, Y g:i A'),
-                'ph' => $r && $r->ph !== null ? number_format($r->ph, 1) : null,
-                'moisture' => $r && $r->moisture !== null ? (float) $r->moisture : null,
-                'status' => ucfirst($s->assessment_status),
-            ];
-        });
+        $recentSamples = SoilSample::with(['latestReading'])
+            ->where('user_id', $user->id)
+            ->latest('collected_at')
+            ->take(4)
+            ->get()
+            ->map(function ($s) {
+                $r = $s->latestReading;
+
+                return [
+                    'id' => $s->id,
+                    'sample_code' => $s->sample_code,
+                    'name' => $s->name,
+                    'location' => $s->location ?? 'Unspecified',
+                    'collected_at' => $s->collected_at->format('M d, Y g:i A'),
+                    'ph' => $r && $r->ph !== null ? number_format($r->ph, 1) : null,
+                    'moisture' => $r && $r->moisture !== null ? (float) $r->moisture : null,
+                    'status' => ucfirst($s->assessment_status),
+                ];
+            });
 
         return response()->json([
             'success' => true,
@@ -180,11 +153,19 @@ class MobileApiController extends Controller
     }
 
     /**
-     * Return the latest raw sensor reading (useful for polling or manual pull-to-refresh)
+     * Return the latest raw sensor reading owned by the authenticated user.
      */
-    public function latestTelemetry(): JsonResponse
+    public function latestTelemetry(Request $request): JsonResponse
     {
-        $reading = SensorReading::with(['device', 'soilSample'])->latest('recorded_at')->first();
+        $user = $request->user();
+
+        $reading = SensorReading::with(['device', 'soilSample'])
+            ->where(function ($q) use ($user) {
+                $q->whereHas('soilSample', fn ($sq) => $sq->where('user_id', $user->id))
+                    ->orWhereHas('device', fn ($dq) => $dq->where('user_id', $user->id));
+            })
+            ->latest('recorded_at')
+            ->first();
 
         if (!$reading) {
             return response()->json([
@@ -193,7 +174,7 @@ class MobileApiController extends Controller
             ], Response::HTTP_NOT_FOUND);
         }
 
-        $isDemo = in_array(strtolower((string) $reading->data_source), ['demo', 'demonstration', 'simulated']);
+        $isDemo = in_array(strtolower((string) $reading->data_source), ['demo', 'demonstration', 'simulated'], true);
 
         return response()->json([
             'success' => true,
@@ -216,13 +197,18 @@ class MobileApiController extends Controller
     }
 
     /**
-     * Return telemetry history for charts (fl_chart in Flutter)
+     * Return telemetry history for charts (fl_chart in Flutter), scoped to the authenticated user.
      */
     public function telemetryHistory(Request $request): JsonResponse
     {
-        $limit = min((int) ($request->query('limit', 20)), 100);
+        $user = $request->user();
+        $limit = max(1, min((int) ($request->query('limit', 20)), 100));
 
-        $readings = SensorReading::latest('recorded_at')
+        $readings = SensorReading::where(function ($q) use ($user) {
+            $q->whereHas('soilSample', fn ($sq) => $sq->where('user_id', $user->id))
+                ->orWhereHas('device', fn ($dq) => $dq->where('user_id', $user->id));
+        })
+            ->latest('recorded_at')
             ->take($limit)
             ->get()
             ->reverse()
@@ -247,21 +233,23 @@ class MobileApiController extends Controller
     }
 
     /**
-     * Crop Catalog with Requirements
+     * Crop Catalog with Requirements (preserving nullable floats and correct temperature columns).
      */
     public function crops(Request $request): JsonResponse
     {
         $query = CropProfile::with('requirements');
 
         if ($search = $request->query('search')) {
-            $query->where(function ($q) use ($search) {
-                $q->where('name', 'like', "%{$search}%")
-                  ->orWhere('scientific_name', 'like', "%{$search}%");
+            $escaped = SoilSenseController::escapeLike((string) $search);
+            $query->where(function ($q) use ($escaped) {
+                $q->where('name', 'like', "%{$escaped}%")
+                    ->orWhere('scientific_name', 'like', "%{$escaped}%");
             });
         }
 
         $crops = $query->get()->map(function ($crop) {
             $req = $crop->requirements;
+
             return [
                 'id' => $crop->id,
                 'name' => $crop->name,
@@ -270,15 +258,15 @@ class MobileApiController extends Controller
                 'description' => $crop->description,
                 'image_url' => $crop->image_url,
                 'requirements' => $req ? [
-                    'min_ph' => (float) $req->min_ph,
-                    'max_ph' => (float) $req->max_ph,
-                    'optimal_ph_min' => (float) $req->optimal_ph_min,
-                    'optimal_ph_max' => (float) $req->optimal_ph_max,
-                    'min_moisture' => (float) $req->min_moisture,
-                    'max_moisture' => (float) $req->max_moisture,
-                    'min_temp' => (float) $req->min_temp,
-                    'max_temp' => (float) $req->max_temp,
-                    'max_ec' => (float) $req->max_ec,
+                    'min_ph' => $req->min_ph !== null ? (float) $req->min_ph : null,
+                    'max_ph' => $req->max_ph !== null ? (float) $req->max_ph : null,
+                    'optimal_ph_min' => $req->optimal_ph_min !== null ? (float) $req->optimal_ph_min : null,
+                    'optimal_ph_max' => $req->optimal_ph_max !== null ? (float) $req->optimal_ph_max : null,
+                    'min_moisture' => $req->min_moisture !== null ? (float) $req->min_moisture : null,
+                    'max_moisture' => $req->max_moisture !== null ? (float) $req->max_moisture : null,
+                    'min_temp' => $req->min_temperature !== null ? (float) $req->min_temperature : null,
+                    'max_temp' => $req->max_temperature !== null ? (float) $req->max_temperature : null,
+                    'max_ec' => $req->max_ec !== null ? (float) $req->max_ec : null,
                 ] : null,
             ];
         });
@@ -291,12 +279,22 @@ class MobileApiController extends Controller
     }
 
     /**
-     * Crop Detail
+     * Crop Detail supporting hyphenated slugs and exact case-insensitive names without unescaped LIKE wildcards.
      */
     public function cropDetail(string $name): JsonResponse
     {
+        $cleanName = trim(str_replace('-', ' ', $name));
+        $slug = strtolower(trim($name));
+
         $crop = CropProfile::with('requirements')
-            ->where('name', 'like', $name)
+            ->where(function ($q) use ($name, $cleanName, $slug) {
+                $q->whereRaw('LOWER(name) = ?', [strtolower(trim($name))])
+                    ->orWhereRaw('LOWER(name) = ?', [strtolower($cleanName)])
+                    ->orWhereRaw("LOWER(REPLACE(name, ' ', '-')) = ?", [$slug]);
+                if (is_numeric($name)) {
+                    $q->orWhere('id', (int) $name);
+                }
+            })
             ->first();
 
         if (!$crop) {
@@ -305,8 +303,6 @@ class MobileApiController extends Controller
                 'message' => "Crop '{$name}' not found.",
             ], Response::HTTP_NOT_FOUND);
         }
-
-        $req = $crop->requirements;
 
         return response()->json([
             'success' => true,
@@ -317,17 +313,18 @@ class MobileApiController extends Controller
                 'category' => $crop->category,
                 'description' => $crop->description,
                 'image_url' => $crop->image_url,
-                'requirements' => $req,
+                'requirements' => $crop->requirements,
             ],
         ]);
     }
 
     /**
-     * Historical Soil Samples List
+     * Historical Soil Samples List scoped to the authenticated user.
      */
-    public function samples(): JsonResponse
+    public function samples(Request $request): JsonResponse
     {
         $samples = SoilSample::with(['latestReading', 'latestAssessment', 'device'])
+            ->where('user_id', $request->user()->id)
             ->latest('collected_at')
             ->paginate(15);
 
@@ -338,18 +335,19 @@ class MobileApiController extends Controller
     }
 
     /**
-     * Submit a New Soil Sample & Run Assessment from Mobile App
+     * Submit a New Soil Sample & Run Assessment from Mobile App without holding DB locks over external HTTP.
      */
     public function storeSample(StoreSoilSampleRequest $request): JsonResponse
     {
         $validated = $request->validated();
+        $user = $request->user();
 
-        $sample = DB::transaction(function () use ($validated) {
-            $user = User::first();
+        ['sample' => $sample, 'reading' => $reading, 'assessment' => $assessment] = DB::transaction(function () use ($validated, $user): array {
             $sourceType = ($validated['is_demo'] ?? true) ? 'demo' : 'live';
+            $deviceId = $validated['device_id'] ?? IotDevice::where('user_id', $user->id)->first()?->id;
 
             $sample = SoilSample::create([
-                'sample_code' => 'SS-' . date('Y') . '-TEMP-' . uniqid('', true),
+                'sample_code' => 'SS-TMP-' . Str::ulid(),
                 'name' => $validated['name'],
                 'location' => $validated['location'] ?? 'Mobile Field Sample',
                 'latitude' => $validated['latitude'] ?? null,
@@ -360,16 +358,15 @@ class MobileApiController extends Controller
                 'source_type' => $sourceType,
                 'assessment_status' => 'preliminary',
                 'notes' => $validated['notes'] ?? null,
-                'operator_name' => $user?->name,
-                'user_id' => $user?->id,
-                'device_id' => $validated['device_id'] ?? IotDevice::first()?->id,
+                'operator_name' => $user->name,
+                'user_id' => $user->id,
+                'device_id' => $deviceId,
             ]);
 
             $sample->update([
-                'sample_code' => 'SS-' . date('Y') . '-' . str_pad($sample->id, 3, '0', STR_PAD_LEFT),
+                'sample_code' => SoilSenseController::generateUniqueSampleCode($sample),
             ]);
 
-            // If reading data was provided, record sensor reading
             $reading = null;
             if (
                 isset($validated['ph'])
@@ -377,13 +374,20 @@ class MobileApiController extends Controller
                 || isset($validated['temperature'])
                 || isset($validated['ec'])
             ) {
+                $moistureUnit = $validated['moisture_unit'] ?? null;
+                if ($moistureUnit === null || trim((string) $moistureUnit) === '') {
+                    $moistureUnit = (isset($validated['moisture']) && (float) $validated['moisture'] > 100.0)
+                        ? 'raw index'
+                        : '%';
+                }
+
                 $reading = SensorReading::create([
                     'soil_sample_id' => $sample->id,
                     'device_id' => $sample->device_id,
                     'recorded_at' => Carbon::parse($validated['collected_at']),
                     'ph' => $validated['ph'] ?? null,
                     'moisture' => $validated['moisture'] ?? null,
-                    'moisture_unit' => $validated['moisture_unit'] ?? '%',
+                    'moisture_unit' => $moistureUnit,
                     'temperature' => $validated['temperature'] ?? null,
                     'ec' => $validated['ec'] ?? null,
                     'ec_unit' => $validated['ec_unit'] ?? 'mS/cm',
@@ -392,69 +396,79 @@ class MobileApiController extends Controller
                 ]);
             }
 
-            // Run automated agronomic assessment
             $assessment = $this->soilAssessmentService->evaluateSample($sample, $reading);
 
-            if ($reading) {
-                try {
-                    $this->fertilizerRecommendationService->recommend($sample, $reading, $assessment);
-                } catch (\Throwable $e) {
-                    // Fail safe
-                }
-
-                try {
-                    $this->cropRecommendationService->recommend($sample, $reading, $assessment);
-                } catch (\Throwable $e) {
-                    // Fail safe
-                }
-            }
-
-            $freshSample = $sample->fresh([
-                'latestReading.latestFertilizerRecommendation',
-                'latestReading.latestCropRecommendation',
-                'latestAssessment.cropEvaluations.crop',
-            ]);
-            $sampleData = $freshSample->toArray();
-            $sampleData['crop_evaluations'] = $freshSample->latestAssessment?->cropEvaluations->map(function ($eval) {
-                $evalArr = $eval->toArray();
-                $evalArr['crop_name'] = $eval->crop?->name;
-                return $evalArr;
-            })->values()->all() ?? [];
-
-            $fertRec = $freshSample->latestReading?->latestFertilizerRecommendation;
-            $cropMlRec = $freshSample->latestReading?->latestCropRecommendation;
-            $sampleData['fertilizer_recommendation'] = $fertRec
-                ? (new FertilizerRecommendationResource($fertRec))->resolve(request())
-                : null;
-            $sampleData['crop_ml_recommendation'] = $cropMlRec
-                ? (new CropRecommendationResource($cropMlRec))->resolve(request())
-                : null;
-
-            return $sampleData;
+            return [
+                'sample' => $sample,
+                'reading' => $reading,
+                'assessment' => $assessment,
+            ];
         });
+
+        if ($reading) {
+            SoilSenseController::enrichSampleWithRecommendations(
+                $sample,
+                $reading,
+                $assessment,
+                $this->fertilizerRecommendationService,
+                $this->cropRecommendationService,
+                runFertilizer: true,
+                runCrop: true
+            );
+        }
+
+        $freshSample = $sample->fresh([
+            'latestReading.latestFertilizerRecommendation',
+            'latestReading.latestCropRecommendation',
+            'latestAssessment.cropEvaluations.crop',
+        ]);
+        $sampleData = $freshSample->toArray();
+        $sortedEvaluations = $freshSample->latestAssessment
+            ? SoilSenseController::sortEvaluations($freshSample->latestAssessment->cropEvaluations)
+            : collect();
+
+        $sampleData['crop_evaluations'] = $sortedEvaluations->map(function ($eval) {
+            $evalArr = $eval->toArray();
+            $evalArr['crop_name'] = $eval->crop?->name;
+
+            return $evalArr;
+        })->values()->all();
+
+        $fertRec = $freshSample->latestReading?->latestFertilizerRecommendation;
+        $cropMlRec = $freshSample->latestReading?->latestCropRecommendation;
+        $sampleData['fertilizer_recommendation'] = $fertRec
+            ? (new FertilizerRecommendationResource($fertRec))->resolve($request)
+            : null;
+        $sampleData['crop_ml_recommendation'] = $cropMlRec
+            ? (new CropRecommendationResource($cropMlRec))->resolve($request)
+            : null;
 
         return response()->json([
             'success' => true,
             'message' => 'Soil sample recorded and assessed successfully.',
-            'data' => $sample,
+            'data' => $sampleData,
         ], Response::HTTP_CREATED);
     }
 
     /**
-     * Get Soil Assessment and Crop Suitability Evaluations
+     * Get Soil Assessment and Crop Suitability Evaluations scoped to the authenticated user.
      */
-    public function showAssessment(int|string $id): JsonResponse
+    public function showAssessment(Request $request, int|string $id): JsonResponse
     {
+        $user = $request->user();
+
         $assessment = SoilAssessment::with([
             'soilSample.latestReading.latestFertilizerRecommendation',
             'soilSample.latestReading.latestCropRecommendation',
             'cropEvaluations.crop',
-        ])->find($id);
+        ])
+            ->whereHas('soilSample', fn ($q) => $q->where('user_id', $user->id))
+            ->find($id);
 
         if (!$assessment) {
             return response()->json([
                 'success' => false,
-                'message' => "Soil assessment not found.",
+                'message' => 'Soil assessment not found.',
             ], Response::HTTP_NOT_FOUND);
         }
 
@@ -463,9 +477,10 @@ class MobileApiController extends Controller
         $fertilizerRecommendation = $reading?->latestFertilizerRecommendation;
         $cropRecommendation = $reading?->latestCropRecommendation;
 
-        $evaluations = $assessment->cropEvaluations->map(function ($eval) {
+        $evaluations = SoilSenseController::sortEvaluations($assessment->cropEvaluations)->map(function ($eval) {
             $data = $eval->toArray();
             $data['crop_name'] = $eval->crop?->name;
+
             return $data;
         })->values();
 
@@ -473,10 +488,10 @@ class MobileApiController extends Controller
         $data['sample'] = $sample;
         $data['crop_evaluations'] = $evaluations;
         $data['fertilizer_recommendation'] = $fertilizerRecommendation
-            ? (new FertilizerRecommendationResource($fertilizerRecommendation))->resolve(request())
+            ? (new FertilizerRecommendationResource($fertilizerRecommendation))->resolve($request)
             : null;
         $data['crop_ml_recommendation'] = $cropRecommendation
-            ? (new CropRecommendationResource($cropRecommendation))->resolve(request())
+            ? (new CropRecommendationResource($cropRecommendation))->resolve($request)
             : null;
 
         return response()->json([
@@ -486,11 +501,12 @@ class MobileApiController extends Controller
     }
 
     /**
-     * Historical Assessment Reports List (Paginated like samples)
+     * Historical Assessment Reports List scoped to the authenticated user.
      */
-    public function reports(): JsonResponse
+    public function reports(Request $request): JsonResponse
     {
         $reports = SoilSample::with(['latestReading', 'latestAssessment', 'device'])
+            ->where('user_id', $request->user()->id)
             ->latest('collected_at')
             ->paginate(15);
 
@@ -501,19 +517,18 @@ class MobileApiController extends Controller
     }
 
     /**
-     * Report Detail for a specific sample
+     * Report Detail for a specific owned sample (read-only on GET; does not auto-generate/persist recommendations).
      */
-    public function showReport(string $id): JsonResponse
+    public function showReport(Request $request, string $id): JsonResponse
     {
-        $sample = SoilSample::where('sample_code', $id)
-            ->orWhere('id', is_numeric($id) ? (int) $id : 0)
-            ->with([
-                'latestReading.latestFertilizerRecommendation',
-                'latestReading.latestCropRecommendation',
-                'latestAssessment.cropEvaluations.crop.requirements',
-                'device',
-            ])
-            ->first();
+        $user = $request->user();
+
+        $sample = $this->findOwnedSample($user->id, $id, [
+            'latestReading.latestFertilizerRecommendation',
+            'latestReading.latestCropRecommendation',
+            'latestAssessment.cropEvaluations.crop.requirements',
+            'device',
+        ]);
 
         if (!$sample) {
             return response()->json([
@@ -527,100 +542,38 @@ class MobileApiController extends Controller
         $fertilizerRecommendation = $reading?->latestFertilizerRecommendation;
         $cropRecommendation = $reading?->latestCropRecommendation;
 
-        $hasUsableTelemetry = $reading && (
-            $reading->ph !== null
-            || $reading->moisture !== null
-            || $reading->temperature !== null
-            || $reading->ec !== null
-        );
+        $measurements = SoilSenseController::formatMobileMeasurements($reading, $this->soilAssessmentService);
 
-        if ($hasUsableTelemetry && !$fertilizerRecommendation) {
-            try {
-                $fertilizerRecommendation = $this->fertilizerRecommendationService->recommend(
-                    $sample,
-                    $reading,
-                    $assessment
-                );
-                $reading->setRelation('latestFertilizerRecommendation', $fertilizerRecommendation);
-            } catch (\Throwable $e) {
-                $fertilizerRecommendation = null;
-            }
-        }
+        $cropEvaluations = $assessment
+            ? SoilSenseController::sortEvaluations($assessment->cropEvaluations)->map(function ($eval) {
+                $crop = $eval->crop;
+                $data = $eval->toArray();
+                $data['crop_name'] = $crop?->name;
+                $data['scientific_name'] = $crop?->scientific_name;
+                $data['image_url'] = $crop?->image_url;
 
-        if ($hasUsableTelemetry && !$cropRecommendation) {
-            try {
-                $cropRecommendation = $this->cropRecommendationService->recommend(
-                    $sample,
-                    $reading,
-                    $assessment
-                );
-                $reading->setRelation('latestCropRecommendation', $cropRecommendation);
-            } catch (\Throwable $e) {
-                $cropRecommendation = null;
-            }
-        }
+                return $data;
+            })->values()->all()
+            : [];
 
-        $measurements = [
-            'ph' => [
-                'name' => 'Soil pH',
-                'value' => $reading && $reading->ph !== null ? (float) number_format($reading->ph, 2) : null,
-                'display_value' => $reading && $reading->ph !== null ? number_format($reading->ph, 1) : 'Pending',
-                'unit' => 'pH',
-                'badge' => $reading && $reading->ph !== null ? 'In range' : 'Not measured',
-                'tone' => $reading && $reading->ph !== null ? 'green' : 'gray',
-                'meta' => $reading && $reading->ph !== null ? 'Calibrated reading' : 'No sensor data',
-                'last_updated' => $reading?->recorded_at?->diffForHumans(),
-            ],
-            'moisture' => [
-                'name' => 'Soil Moisture',
-                'value' => $reading && $reading->moisture !== null ? (float) round($reading->moisture) : null,
-                'display_value' => $reading && $reading->moisture !== null ? (string) round($reading->moisture) : 'Pending',
-                'unit' => $reading?->moisture_unit ?? '%',
-                'badge' => $reading && $reading->moisture_unit === 'raw index' ? 'Uncalibrated' : ($reading && $reading->moisture !== null ? 'Optimal' : 'Missing'),
-                'tone' => $reading && $reading->moisture_unit === 'raw index' ? 'amber' : ($reading && $reading->moisture !== null ? 'green' : 'gray'),
-                'meta' => $reading && $reading->moisture_unit === 'raw index' ? 'Raw analog sensor index' : 'Calibrated volumetric moisture',
-                'last_updated' => $reading?->recorded_at?->diffForHumans(),
-            ],
-            'temperature' => [
-                'name' => 'Soil Temperature',
-                'value' => $reading && $reading->temperature !== null ? (float) round($reading->temperature, 1) : null,
-                'display_value' => $reading && $reading->temperature !== null ? (string) round($reading->temperature) : 'Pending',
-                'unit' => '°C',
-                'badge' => $reading && $reading->temperature !== null ? 'Available' : 'Missing',
-                'tone' => $reading && $reading->temperature !== null ? 'green' : 'gray',
-                'meta' => $reading && $reading->temperature !== null ? 'Thermal sensor valid' : 'No sensor data',
-                'last_updated' => $reading?->recorded_at?->diffForHumans(),
-            ],
-            'ec' => [
-                'name' => 'Electrical Conductivity',
-                'value' => $reading && $reading->ec !== null ? (float) number_format($reading->ec, 2) : null,
-                'display_value' => $reading && $reading->ec !== null ? number_format($reading->ec, 2) : 'Pending',
-                'unit' => $reading?->ec_unit ?? 'mS/cm',
-                'badge' => $reading && $reading->ec !== null ? 'Normal Salinity' : 'Not measured',
-                'tone' => $reading && $reading->ec !== null ? 'green' : 'gray',
-                'meta' => $reading && $reading->ec !== null ? 'EC measurement valid' : 'Awaiting sensor reading',
-                'last_updated' => $reading?->recorded_at?->diffForHumans(),
-            ],
-        ];
-
-        $cropEvaluations = $assessment?->cropEvaluations->map(function ($eval) {
-            $crop = $eval->crop;
-            $data = $eval->toArray();
-            $data['crop_name'] = $crop?->name;
-            $data['scientific_name'] = $crop?->scientific_name;
-            $data['image_url'] = $crop?->image_url;
-            return $data;
-        }) ?? [];
-
+        $allCrops = CropProfile::with('requirements')->orderBy('name')->get();
         $postFertilizerProjection = null;
         try {
             $postFertilizerProjection = $this->postFertilizerCropSimulator->simulate(
                 $sample,
                 $reading,
                 $fertilizerRecommendation,
-                $cropRecommendation
+                $cropRecommendation,
+                $allCrops,
+                $assessment?->cropEvaluations,
+                allowLiveMlCall: false
             );
         } catch (\Throwable $e) {
+            Log::warning('Post-fertilizer projection failed in mobile report.', [
+                'sample_id' => $sample->id,
+                'user_id' => $user->id,
+                'error' => $e->getMessage(),
+            ]);
             $postFertilizerProjection = null;
         }
 
@@ -639,10 +592,10 @@ class MobileApiController extends Controller
                 ],
                 'measurements' => $measurements,
                 'fertilizer_recommendation' => $fertilizerRecommendation
-                    ? (new FertilizerRecommendationResource($fertilizerRecommendation))->resolve(request())
+                    ? (new FertilizerRecommendationResource($fertilizerRecommendation))->resolve($request)
                     : null,
                 'crop_ml_recommendation' => $cropRecommendation
-                    ? (new CropRecommendationResource($cropRecommendation))->resolve(request())
+                    ? (new CropRecommendationResource($cropRecommendation))->resolve($request)
                     : null,
                 'post_fertilizer_projection' => $postFertilizerProjection,
             ],
@@ -650,17 +603,16 @@ class MobileApiController extends Controller
     }
 
     /**
-     * Get or auto-generate the FertilizerRecommendation for a specific sample (Token-Authenticated)
+     * Get or generate (lock-guarded) the FertilizerRecommendation for an owned sample.
      */
     public function sampleFertilizer(Request $request, string $id): JsonResponse
     {
-        $sample = SoilSample::where('sample_code', $id)
-            ->orWhere('id', is_numeric($id) ? (int) $id : 0)
-            ->with([
-                'latestReading.latestFertilizerRecommendation',
-                'latestAssessment.cropEvaluations.crop',
-            ])
-            ->first();
+        $user = $request->user();
+
+        $sample = $this->findOwnedSample($user->id, $id, [
+            'latestReading.latestFertilizerRecommendation',
+            'latestAssessment.cropEvaluations.crop',
+        ]);
 
         if (!$sample) {
             return response()->json([
@@ -685,12 +637,25 @@ class MobileApiController extends Controller
                 ], Response::HTTP_UNPROCESSABLE_ENTITY);
             }
 
-            $recommendation = $this->fertilizerRecommendationService->recommend(
-                $sample,
-                $reading,
-                $sample->latestAssessment,
-                $request->query('crop') ? (string) $request->query('crop') : null
-            );
+            try {
+                Cache::lock("mobile:fert:reading:{$reading->id}", 15)->block(5, function () use ($request, $sample, $reading, &$recommendation): void {
+                    $recommendation = $reading->latestFertilizerRecommendation()->first();
+                    if (!$recommendation) {
+                        $recommendation = $this->fertilizerRecommendationService->recommend(
+                            $sample,
+                            $reading,
+                            $sample->latestAssessment,
+                            $request->query('crop') ? (string) $request->query('crop') : null
+                        );
+                    }
+                });
+            } catch (\InvalidArgumentException|\DomainException $e) {
+                return response()->json([
+                    'success' => false,
+                    'message' => $e->getMessage(),
+                    'code' => 'RECOMMENDATION_UNPROCESSABLE',
+                ], Response::HTTP_UNPROCESSABLE_ENTITY);
+            }
         }
 
         $recommendation->setRelation('reading', $reading);
@@ -702,17 +667,16 @@ class MobileApiController extends Controller
     }
 
     /**
-     * Compute or refresh a FertilizerRecommendation for a sample using 4-sensor telemetry + crop/soil type (Token-Authenticated)
+     * Compute or refresh a FertilizerRecommendation for an owned sample outside DB transactions.
      */
     public function storeSampleFertilizer(Request $request, string $id): JsonResponse
     {
-        $sample = SoilSample::where('sample_code', $id)
-            ->orWhere('id', is_numeric($id) ? (int) $id : 0)
-            ->with([
-                'latestReading',
-                'latestAssessment.cropEvaluations.crop',
-            ])
-            ->first();
+        $user = $request->user();
+
+        $sample = $this->findOwnedSample($user->id, $id, [
+            'latestReading.latestCropRecommendation',
+            'latestAssessment.cropEvaluations.crop',
+        ]);
 
         if (!$sample) {
             return response()->json([
@@ -725,6 +689,7 @@ class MobileApiController extends Controller
         $validated = $request->validate([
             'crop' => ['nullable', 'string', 'max:100'],
             'soil_type' => ['nullable', 'string', 'in:Sandy,Silt,Loamy,Clay'],
+            'location' => ['nullable', 'string', 'max:255'],
             'latitude' => ['nullable', 'numeric', 'between:-90,90'],
             'longitude' => ['nullable', 'numeric', 'between:-180,180'],
         ]);
@@ -741,27 +706,50 @@ class MobileApiController extends Controller
             ], Response::HTTP_UNPROCESSABLE_ENTITY);
         }
 
-        $recommendation = DB::transaction(function () use ($sample, $reading, $validated) {
-            $sampleUpdates = [];
-            foreach (['soil_type', 'latitude', 'longitude'] as $field) {
-                if (array_key_exists($field, $validated) && $validated[$field] !== null) {
-                    $sampleUpdates[$field] = $validated[$field];
-                }
+        $sampleUpdates = [];
+        foreach (['soil_type', 'latitude', 'longitude'] as $field) {
+            if (array_key_exists($field, $validated) && $validated[$field] !== null) {
+                $sampleUpdates[$field] = $validated[$field];
             }
-            if ($sampleUpdates !== []) {
-                $sample->update($sampleUpdates);
-            }
+        }
+        if (array_key_exists('location', $validated) && $validated['location'] !== null && trim((string) $validated['location']) !== '') {
+            $sampleUpdates['location'] = trim((string) $validated['location']);
+        }
+        $locationChanged = array_key_exists('latitude', $sampleUpdates)
+            || array_key_exists('longitude', $sampleUpdates)
+            || array_key_exists('location', $sampleUpdates);
 
-            $rec = $this->fertilizerRecommendationService->recommend(
+        if ($sampleUpdates !== []) {
+            $sample->update($sampleUpdates);
+        }
+
+        try {
+            $recommendation = $this->fertilizerRecommendationService->recommend(
                 $sample,
                 $reading,
                 $sample->latestAssessment,
                 $validated['crop'] ?? null
             );
-            $rec->setRelation('reading', $reading);
+            $recommendation->setRelation('reading', $reading);
+        } catch (\InvalidArgumentException|\DomainException $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+                'code' => 'RECOMMENDATION_UNPROCESSABLE',
+            ], Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
 
-            return $rec;
-        });
+        if ($locationChanged && $reading->latestCropRecommendation !== null) {
+            try {
+                $this->cropRecommendationService->recommend($sample, $reading, $sample->latestAssessment);
+            } catch (\Throwable $e) {
+                Log::warning('Mobile cross-sync crop recommendation refresh failed.', [
+                    'sample_id' => $sample->id,
+                    'user_id' => $user->id,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+        }
 
         return response()->json([
             'success' => true,
@@ -770,17 +758,16 @@ class MobileApiController extends Controller
     }
 
     /**
-     * Get or auto-generate the ML + Climate CropRecommendation for a specific sample (Token-Authenticated)
+     * Get or generate (lock-guarded) the ML + Climate CropRecommendation for an owned sample.
      */
     public function sampleCropRecommendation(Request $request, string $id): JsonResponse
     {
-        $sample = SoilSample::where('sample_code', $id)
-            ->orWhere('id', is_numeric($id) ? (int) $id : 0)
-            ->with([
-                'latestReading.latestCropRecommendation',
-                'latestAssessment.cropEvaluations.crop',
-            ])
-            ->first();
+        $user = $request->user();
+
+        $sample = $this->findOwnedSample($user->id, $id, [
+            'latestReading.latestCropRecommendation',
+            'latestAssessment.cropEvaluations.crop',
+        ]);
 
         if (!$sample) {
             return response()->json([
@@ -805,11 +792,24 @@ class MobileApiController extends Controller
                 ], Response::HTTP_UNPROCESSABLE_ENTITY);
             }
 
-            $recommendation = $this->cropRecommendationService->recommend(
-                $sample,
-                $reading,
-                $sample->latestAssessment
-            );
+            try {
+                Cache::lock("mobile:crop:reading:{$reading->id}", 15)->block(5, function () use ($sample, $reading, &$recommendation): void {
+                    $recommendation = $reading->latestCropRecommendation()->first();
+                    if (!$recommendation) {
+                        $recommendation = $this->cropRecommendationService->recommend(
+                            $sample,
+                            $reading,
+                            $sample->latestAssessment
+                        );
+                    }
+                });
+            } catch (\InvalidArgumentException|\DomainException $e) {
+                return response()->json([
+                    'success' => false,
+                    'message' => $e->getMessage(),
+                    'code' => 'RECOMMENDATION_UNPROCESSABLE',
+                ], Response::HTTP_UNPROCESSABLE_ENTITY);
+            }
         }
 
         return response()->json([
@@ -819,17 +819,16 @@ class MobileApiController extends Controller
     }
 
     /**
-     * Recalculate the ML + Climate CropRecommendation for a sample (Token-Authenticated)
+     * Recalculate the ML + Climate CropRecommendation for an owned sample outside DB transactions.
      */
     public function storeSampleCropRecommendation(Request $request, string $id): JsonResponse
     {
-        $sample = SoilSample::where('sample_code', $id)
-            ->orWhere('id', is_numeric($id) ? (int) $id : 0)
-            ->with([
-                'latestReading',
-                'latestAssessment.cropEvaluations.crop',
-            ])
-            ->first();
+        $user = $request->user();
+
+        $sample = $this->findOwnedSample($user->id, $id, [
+            'latestReading.latestFertilizerRecommendation',
+            'latestAssessment.cropEvaluations.crop',
+        ]);
 
         if (!$sample) {
             return response()->json([
@@ -840,6 +839,7 @@ class MobileApiController extends Controller
         }
 
         $validated = $request->validate([
+            'location' => ['nullable', 'string', 'max:255'],
             'latitude' => ['nullable', 'numeric', 'between:-90,90'],
             'longitude' => ['nullable', 'numeric', 'between:-180,180'],
         ]);
@@ -856,23 +856,51 @@ class MobileApiController extends Controller
             ], Response::HTTP_UNPROCESSABLE_ENTITY);
         }
 
-        $recommendation = DB::transaction(function () use ($sample, $reading, $validated) {
-            $sampleUpdates = [];
-            foreach (['latitude', 'longitude'] as $field) {
-                if (array_key_exists($field, $validated) && $validated[$field] !== null) {
-                    $sampleUpdates[$field] = $validated[$field];
-                }
+        $sampleUpdates = [];
+        foreach (['latitude', 'longitude'] as $field) {
+            if (array_key_exists($field, $validated) && $validated[$field] !== null) {
+                $sampleUpdates[$field] = $validated[$field];
             }
-            if ($sampleUpdates !== []) {
-                $sample->update($sampleUpdates);
-            }
+        }
+        if (array_key_exists('location', $validated) && $validated['location'] !== null && trim((string) $validated['location']) !== '') {
+            $sampleUpdates['location'] = trim((string) $validated['location']);
+        }
+        $locationChanged = $sampleUpdates !== [];
+        if ($locationChanged) {
+            $sample->update($sampleUpdates);
+        }
 
-            return $this->cropRecommendationService->recommend(
+        try {
+            $recommendation = $this->cropRecommendationService->recommend(
                 $sample,
                 $reading,
                 $sample->latestAssessment
             );
-        });
+        } catch (\InvalidArgumentException|\DomainException $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+                'code' => 'RECOMMENDATION_UNPROCESSABLE',
+            ], Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+
+        $existingFertilizer = $reading->latestFertilizerRecommendation;
+        if ($locationChanged && $existingFertilizer !== null) {
+            try {
+                $this->fertilizerRecommendationService->recommend(
+                    $sample,
+                    $reading,
+                    $sample->latestAssessment,
+                    $existingFertilizer->crop
+                );
+            } catch (\Throwable $e) {
+                Log::warning('Mobile cross-sync fertilizer refresh failed.', [
+                    'sample_id' => $sample->id,
+                    'user_id' => $user->id,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+        }
 
         return response()->json([
             'success' => true,
@@ -881,25 +909,28 @@ class MobileApiController extends Controller
     }
 
     /**
-     * List of registered IoT devices with latest telemetry
+     * List of registered IoT devices owned by the authenticated user.
      */
-    public function devices(): JsonResponse
+    public function devices(Request $request): JsonResponse
     {
-        $devices = IotDevice::with('latestReading')->get()->map(function ($device) {
-            return [
-                'id' => $device->id,
-                'device_uid' => $device->device_uid,
-                'name' => $device->name,
-                'status' => $device->status,
-                'location' => $device->location,
-                'is_demo' => (bool) $device->is_demo,
-                'last_seen_at' => $device->last_seen_at?->toIso8601String(),
-                'last_seen_ago' => $device->last_seen_at?->diffForHumans(),
-                'created_at' => $device->created_at?->toIso8601String(),
-                'updated_at' => $device->updated_at?->toIso8601String(),
-                'latest_reading' => $device->latestReading,
-            ];
-        });
+        $devices = IotDevice::with('latestReading')
+            ->where('user_id', $request->user()->id)
+            ->get()
+            ->map(function ($device) {
+                return [
+                    'id' => $device->id,
+                    'device_uid' => $device->device_uid,
+                    'name' => $device->name,
+                    'status' => $device->status,
+                    'location' => $device->location,
+                    'is_demo' => (bool) $device->is_demo,
+                    'last_seen_at' => $device->last_seen_at?->toIso8601String(),
+                    'last_seen_ago' => $device->last_seen_at?->diffForHumans(),
+                    'created_at' => $device->created_at?->toIso8601String(),
+                    'updated_at' => $device->updated_at?->toIso8601String(),
+                    'latest_reading' => $device->latestReading,
+                ];
+            });
 
         return response()->json([
             'success' => true,
@@ -909,13 +940,18 @@ class MobileApiController extends Controller
     }
 
     /**
-     * Single IoT device detail with latest telemetry
+     * Single IoT device detail owned by the authenticated user.
      */
-    public function showDevice(string $id): JsonResponse
+    public function showDevice(Request $request, string $id): JsonResponse
     {
         $device = IotDevice::with('latestReading')
-            ->where('id', is_numeric($id) ? (int) $id : 0)
-            ->orWhere('device_uid', $id)
+            ->where('user_id', $request->user()->id)
+            ->where(function ($q) use ($id) {
+                $q->where('device_uid', $id);
+                if (is_numeric($id)) {
+                    $q->orWhere('id', (int) $id);
+                }
+            })
             ->first();
 
         if (!$device) {
@@ -941,5 +977,23 @@ class MobileApiController extends Controller
                 'latest_reading' => $device->latestReading,
             ],
         ]);
+    }
+
+    /**
+     * Find an owned SoilSample by sample_code or numeric ID.
+     *
+     * @param list<string> $relations
+     */
+    protected function findOwnedSample(int $userId, string $id, array $relations = []): ?SoilSample
+    {
+        return SoilSample::with($relations)
+            ->where('user_id', $userId)
+            ->where(function ($q) use ($id) {
+                $q->where('sample_code', $id);
+                if (is_numeric($id)) {
+                    $q->orWhere('id', (int) $id);
+                }
+            })
+            ->first();
     }
 }

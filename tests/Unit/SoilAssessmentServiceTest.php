@@ -109,7 +109,21 @@ class SoilAssessmentServiceTest extends TestCase
         $this->assertFalse($audit['is_ph_valid']);
         $this->assertFalse($audit['is_temp_valid']);
         $this->assertFalse($audit['is_ec_valid']);
+        $this->assertTrue($audit['is_moisture_valid']);
         $this->assertStringContainsString('outside physical limits (0–14)', implode('; ', $audit['quality_notes']));
         $this->assertStringContainsString('outside physical limits (-10°C to 60°C)', implode('; ', $audit['quality_notes']));
+
+        $badMoisture = new SensorReading([
+            'ph' => 6.5,
+            'temperature' => 25.0,
+            'moisture' => 145.0,
+            'moisture_unit' => '% VWC',
+            'ec' => 1.2,
+            'recorded_at' => Carbon::now(),
+        ]);
+        $badAudit = $this->service->auditReading($badMoisture);
+        $this->assertSame(3, $badAudit['usable_count']);
+        $this->assertFalse($badAudit['is_moisture_valid']);
+        $this->assertFalse($badAudit['is_moisture_calibrated']);
     }
 }

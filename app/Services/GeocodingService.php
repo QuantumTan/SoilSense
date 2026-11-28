@@ -2,18 +2,24 @@
 
 namespace App\Services;
 
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\RateLimiter;
 
 class GeocodingService
 {
     private const DEFAULT_OPEN_METEO_URL = 'https://geocoding-api.open-meteo.com/v1/search';
     private const DEFAULT_NOMINATIM_URL = 'https://nominatim.openstreetmap.org/reverse';
-    private const USER_AGENT = 'SoilSense-IoT-Research/1.0';
-    private const CONNECT_TIMEOUT_SECONDS = 5;
-    private const REQUEST_TIMEOUT_SECONDS = 8;
+    private const DEFAULT_USER_AGENT = 'SoilSense-IoT-Research/1.0 (contact@example.edu.ph)';
+    private const CONNECT_TIMEOUT_SECONDS = 2;
+    private const REQUEST_TIMEOUT_SECONDS = 4;
     private const SEARCH_CACHE_TTL_SECONDS = 3600;
     private const REVERSE_CACHE_TTL_SECONDS = 86400;
+    private const DEFAULT_COOLDOWN_SECONDS = 60;
+    private const OPEN_METEO_DOWN_KEY = 'geocoding:openmeteo:down';
+    private const NOMINATIM_DOWN_KEY = 'geocoding:nominatim:down';
 
     /**
      * Search places via Open-Meteo Geocoding API with 1-hour caching for successful responses.
@@ -31,9 +37,36 @@ class GeocodingService
      */
     public function searchPlaces(string $query, int $limit = 6): array
     {
+        return $this->searchPlacesWithStatus($query, $limit)['results'];
+    }
+
+    /**
+     * Search places via Open-Meteo Geocoding API and explicitly report degraded upstream status
+     * so controllers/UI can distinguish empty results from service outages.
+     *
+     * @return array{
+     *     results: list<array{
+     *         name: string,
+     *         admin1: ?string,
+     *         country: ?string,
+     *         country_code: ?string,
+     *         label: string,
+     *         latitude: float,
+     *         longitude: float
+     *     }>,
+     *     degraded: bool,
+     *     error: ?string
+     * }
+     */
+    public function searchPlacesWithStatus(string $query, int $limit = 6): array
+    {
         $normalizedQuery = trim($query);
         if ($normalizedQuery === '') {
-            return [];
+            return [
+                'results' => [],
+                'degraded' => false,
+                'error' => null,
+            ];
         }
 
         $limit = max(1, min(20, $limit));
@@ -41,40 +74,114 @@ class GeocodingService
 
         $cached = Cache::get($cacheKey);
         if (is_array($cached)) {
-            return $cached;
+            return [
+                'results' => $cached,
+                'degraded' => false,
+                'error' => null,
+            ];
         }
 
-        $url = trim((string) config('services.geocoding.open_meteo_url', self::DEFAULT_OPEN_METEO_URL));
+        $config = (array) config('services.geocoding', []);
+        $cooldownSeconds = max(0, (int) ($config['failure_cooldown_seconds'] ?? self::DEFAULT_COOLDOWN_SECONDS));
+        $timeoutSeconds = max(1, (int) ($config['timeout_seconds'] ?? self::REQUEST_TIMEOUT_SECONDS));
+
+        if ($cooldownSeconds > 0 && Cache::get(self::OPEN_METEO_DOWN_KEY)) {
+            return [
+                'results' => [],
+                'degraded' => true,
+                'error' => 'Location search service is temporarily unavailable. Please enter coordinates or try again shortly.',
+            ];
+        }
+
+        $url = trim((string) ($config['open_meteo_url'] ?? self::DEFAULT_OPEN_METEO_URL));
         if ($url === '') {
             $url = self::DEFAULT_OPEN_METEO_URL;
         }
 
         try {
             $response = Http::acceptJson()
-                ->connectTimeout(self::CONNECT_TIMEOUT_SECONDS)
-                ->timeout(self::REQUEST_TIMEOUT_SECONDS)
+                ->connectTimeout(min(self::CONNECT_TIMEOUT_SECONDS, $timeoutSeconds))
+                ->timeout($timeoutSeconds)
                 ->get($url, [
                     'name' => $normalizedQuery,
                     'count' => $limit,
                     'language' => 'en',
                     'format' => 'json',
                 ]);
+        } catch (ConnectionException $e) {
+            Log::warning('Open-Meteo geocoding connection failed', [
+                'endpoint' => $url,
+                'query_length' => mb_strlen($normalizedQuery, 'UTF-8'),
+                'exception' => $e::class,
+                'message' => $e->getMessage(),
+            ]);
+
+            if ($cooldownSeconds > 0) {
+                Cache::put(self::OPEN_METEO_DOWN_KEY, true, $cooldownSeconds);
+            }
+
+            return [
+                'results' => [],
+                'degraded' => true,
+                'error' => 'Unable to reach location search service. Please try again shortly.',
+            ];
         } catch (\Throwable $e) {
-            return [];
+            Log::error('Unexpected error during Open-Meteo geocoding search', [
+                'endpoint' => $url,
+                'exception' => $e::class,
+                'message' => $e->getMessage(),
+            ]);
+
+            if ($cooldownSeconds > 0) {
+                Cache::put(self::OPEN_METEO_DOWN_KEY, true, $cooldownSeconds);
+            }
+
+            return [
+                'results' => [],
+                'degraded' => true,
+                'error' => 'Location search service encountered an unexpected error.',
+            ];
         }
 
         if (!$response->successful()) {
-            return [];
+            $status = $response->status();
+            Log::warning('Open-Meteo geocoding returned unsuccessful HTTP status', [
+                'endpoint' => $url,
+                'status' => $status,
+            ]);
+
+            if ($cooldownSeconds > 0 && ($response->serverError() || $status === 429)) {
+                Cache::put(self::OPEN_METEO_DOWN_KEY, true, $cooldownSeconds);
+            }
+
+            return [
+                'results' => [],
+                'degraded' => true,
+                'error' => 'Location search service is temporarily unavailable.',
+            ];
         }
 
         $payload = $response->json();
         if (!is_array($payload) || !empty($payload['error'])) {
-            return [];
+            Log::warning('Open-Meteo geocoding returned error or malformed JSON payload', [
+                'endpoint' => $url,
+                'has_error_flag' => is_array($payload) ? (bool) ($payload['error'] ?? false) : true,
+            ]);
+
+            return [
+                'results' => [],
+                'degraded' => true,
+                'error' => 'Location search returned an invalid response.',
+            ];
         }
 
         $rawResults = $payload['results'] ?? [];
         if (!is_array($rawResults)) {
-            return [];
+            return [
+                'results' => [],
+                'degraded' => false,
+                'error' => null,
+            ];
         }
 
         $results = [];
@@ -126,11 +233,16 @@ class GeocodingService
 
         Cache::put($cacheKey, $results, self::SEARCH_CACHE_TTL_SECONDS);
 
-        return $results;
+        return [
+            'results' => $results,
+            'degraded' => false,
+            'error' => null,
+        ];
     }
 
     /**
-     * Reverse-geocode coordinates via OpenStreetMap Nominatim with 24-hour rounded-coordinate caching.
+     * Reverse-geocode coordinates via OpenStreetMap Nominatim with 24-hour rounded-coordinate caching,
+     * <= 1 req/s rate limiting, and circuit breaker protection.
      * Falls back cleanly to formatted coordinates when upstream is unreachable or malformed.
      *
      * @return array{
@@ -166,34 +278,102 @@ class GeocodingService
             ];
         }
 
-        $url = trim((string) config('services.geocoding.nominatim_url', self::DEFAULT_NOMINATIM_URL));
+        $config = (array) config('services.geocoding', []);
+        $cooldownSeconds = max(0, (int) ($config['failure_cooldown_seconds'] ?? self::DEFAULT_COOLDOWN_SECONDS));
+        $timeoutSeconds = max(1, (int) ($config['timeout_seconds'] ?? self::REQUEST_TIMEOUT_SECONDS));
+
+        if ($cooldownSeconds > 0 && Cache::get(self::NOMINATIM_DOWN_KEY)) {
+            return $this->buildCoordinateFallback($latitude, $longitude);
+        }
+
+        $perSecondLimit = max(1, (int) ($config['nominatim_per_second'] ?? 1));
+        $allowed = RateLimiter::attempt('nominatim-reverse', $perSecondLimit, static fn () => true, 1);
+        if (!$allowed) {
+            Log::warning('Nominatim reverse geocoding rate limit throttled; using coordinate fallback', [
+                'latitude' => $roundedLat,
+                'longitude' => $roundedLon,
+            ]);
+
+            return $this->buildCoordinateFallback($latitude, $longitude);
+        }
+
+        $url = trim((string) ($config['nominatim_url'] ?? self::DEFAULT_NOMINATIM_URL));
         if ($url === '') {
             $url = self::DEFAULT_NOMINATIM_URL;
+        }
+
+        $userAgent = trim((string) ($config['user_agent'] ?? self::DEFAULT_USER_AGENT));
+        if ($userAgent === '') {
+            $userAgent = self::DEFAULT_USER_AGENT;
         }
 
         try {
             $response = Http::acceptJson()
                 ->withHeaders([
-                    'User-Agent' => self::USER_AGENT,
+                    'User-Agent' => $userAgent,
                 ])
-                ->connectTimeout(self::CONNECT_TIMEOUT_SECONDS)
-                ->timeout(self::REQUEST_TIMEOUT_SECONDS)
+                ->connectTimeout(min(self::CONNECT_TIMEOUT_SECONDS, $timeoutSeconds))
+                ->timeout($timeoutSeconds)
                 ->get($url, [
                     'format' => 'jsonv2',
                     'lat' => $latitude,
                     'lon' => $longitude,
                     'zoom' => 12,
                 ]);
+        } catch (ConnectionException $e) {
+            Log::warning('Nominatim reverse geocoding connection failed', [
+                'endpoint' => $url,
+                'latitude' => $roundedLat,
+                'longitude' => $roundedLon,
+                'exception' => $e::class,
+                'message' => $e->getMessage(),
+            ]);
+
+            if ($cooldownSeconds > 0) {
+                Cache::put(self::NOMINATIM_DOWN_KEY, true, $cooldownSeconds);
+            }
+
+            return $this->buildCoordinateFallback($latitude, $longitude);
         } catch (\Throwable $e) {
+            Log::error('Unexpected error during Nominatim reverse geocoding', [
+                'endpoint' => $url,
+                'latitude' => $roundedLat,
+                'longitude' => $roundedLon,
+                'exception' => $e::class,
+                'message' => $e->getMessage(),
+            ]);
+
+            if ($cooldownSeconds > 0) {
+                Cache::put(self::NOMINATIM_DOWN_KEY, true, $cooldownSeconds);
+            }
+
             return $this->buildCoordinateFallback($latitude, $longitude);
         }
 
         if (!$response->successful()) {
+            $status = $response->status();
+            Log::warning('Nominatim reverse geocoding returned unsuccessful HTTP status', [
+                'endpoint' => $url,
+                'status' => $status,
+                'latitude' => $roundedLat,
+                'longitude' => $roundedLon,
+            ]);
+
+            if ($cooldownSeconds > 0 && ($response->serverError() || in_array($status, [403, 429], true))) {
+                Cache::put(self::NOMINATIM_DOWN_KEY, true, $cooldownSeconds);
+            }
+
             return $this->buildCoordinateFallback($latitude, $longitude);
         }
 
         $payload = $response->json();
         if (!is_array($payload) || !empty($payload['error'])) {
+            Log::warning('Nominatim reverse geocoding returned error or malformed JSON payload', [
+                'endpoint' => $url,
+                'latitude' => $roundedLat,
+                'longitude' => $roundedLon,
+            ]);
+
             return $this->buildCoordinateFallback($latitude, $longitude);
         }
 

@@ -30,6 +30,10 @@ class SensorReading extends Model
         'data_source',
     ];
 
+    protected $hidden = [
+        'calibration_metadata',
+    ];
+
     protected $casts = [
         'ph' => 'float',
         'moisture' => 'float',
@@ -73,5 +77,18 @@ class SensorReading extends Model
     public function scopeValid($query)
     {
         return $query->where('is_valid', true);
+    }
+
+    /**
+     * Return non-sensitive calibration fields safe for API responses (strips client_ip and user_agent).
+     *
+     * @return array<string, mixed>
+     */
+    public function safeCalibrationSummary(): array
+    {
+        $meta = is_array($this->calibration_metadata) ? $this->calibration_metadata : [];
+        unset($meta['client_ip'], $meta['user_agent']);
+
+        return $meta;
     }
 }

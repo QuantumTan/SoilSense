@@ -72,7 +72,7 @@ class SeasonalClimateServiceTest extends TestCase
                 && str_contains($request->url(), '2025-12-26');
         });
 
-        // Second call within rounded 2-dp bucket hits cache (zero extra HTTP call)
+        // Second call within rounded 2-dp bucket hits cache (zero extra HTTP call) while preserving caller metadata (AUD-13)
         $nearbySample = new SoilSample([
             'location' => 'Nearby Plot B',
             'latitude' => 14.1699,
@@ -80,6 +80,9 @@ class SeasonalClimateServiceTest extends TestCase
         ]);
         $second = $this->service->fetchSeasonalContext($nearbySample, null, null, $refDate);
         $this->assertTrue($second['cached']);
+        $this->assertSame('Nearby Plot B', $second['location_label']);
+        $this->assertEqualsWithDelta(14.1699, $second['latitude'], 0.0001);
+        $this->assertEqualsWithDelta(121.2449, $second['longitude'], 0.0001);
         Http::assertSentCount(1);
     }
 

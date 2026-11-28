@@ -2,13 +2,16 @@
 
 namespace Tests\Feature;
 
+use App\Models\CropProfile;
 use App\Models\IotDevice;
 use App\Models\SoilSample;
+use App\Models\User;
 use App\Services\SoilAssessmentService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Http;
+use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
 class CropRecommendationIntegrationTest extends TestCase
@@ -16,12 +19,14 @@ class CropRecommendationIntegrationTest extends TestCase
     use RefreshDatabase;
 
     protected bool $seed = true;
-    protected string $validToken = 'demo-esp32-token-2025';
+    protected string $validToken;
 
     protected function setUp(): void
     {
         parent::setUp();
         Cache::flush();
+
+        $this->validToken = (string) env('DEMO_ESP32_01_TOKEN', 'phpunit-esp32-device-token-01');
 
         Config::set('crop_ml.ml_service', [
             'url' => 'http://ml.soilsense.test',
@@ -37,8 +42,14 @@ class CropRecommendationIntegrationTest extends TestCase
         Config::set('fertilizer.rain_guard.open_meteo_url', 'https://api.open-meteo.test/v1/forecast');
     }
 
+    private function seededOperator(): User
+    {
+        return User::where('email', 'juan@example.edu.ph')->firstOrFail();
+    }
+
     private function fakeAllExternalApis(): void
     {
+        $baseHour = now()->startOfHour();
         Http::fake([
             'https://archive-api.open-meteo.test/*' => Http::response([
                 'daily' => [
@@ -49,7 +60,10 @@ class CropRecommendationIntegrationTest extends TestCase
             ], 200),
             'https://api.open-meteo.test/*' => Http::response([
                 'hourly' => [
-                    'time' => ['2026-11-27T00:00', '2026-11-27T01:00'],
+                    'time' => [
+                        $baseHour->copy()->format('Y-m-d\TH:i'),
+                        $baseHour->copy()->addHour()->format('Y-m-d\TH:i'),
+                    ],
                     'precipitation' => [0.0, 0.0],
                     'precipitation_probability' => [10, 10],
                 ],
@@ -98,6 +112,7 @@ class CropRecommendationIntegrationTest extends TestCase
             'source_type' => 'live',
             'assessment_status' => 'preliminary',
             'device_id' => $device->id,
+            'user_id' => $device->user_id,
         ]);
 
         $response = $this->withHeaders([
@@ -125,8 +140,9 @@ class CropRecommendationIntegrationTest extends TestCase
     public function test_web_report_crops_banner_refresh_and_csv_export(): void
     {
         $this->fakeAllExternalApis();
+        $owner = $this->seededOperator();
 
-        $sample = SoilSample::latest('collected_at')->firstOrFail();
+        $sample = SoilSample::where('user_id', $owner->id)->latest('collected_at')->firstOrFail();
         $code = $sample->sample_code;
         $sample->update(['latitude' => 14.1699, 'longitude' => 121.2441]);
         $reading = $sample->latestReading;
@@ -140,30 +156,32 @@ class CropRecommendationIntegrationTest extends TestCase
         app(SoilAssessmentService::class)->evaluateSample($sample, $reading);
 
         // 1. Report view triggers lazy generation once and displays ML Soil & Climate Crop card
-        $reportResponse = $this->get("/report/{$code}");
+        $reportResponse = $this->actingAs($owner)->get("/report/{$code}");
         $reportResponse->assertStatus(200)
             ->assertSee('ML Soil &amp; Climate Crop Prediction', false)
             ->assertSee('Rice')
             ->assertSee('FAO Aligned');
 
         // 2. GET /crops displays persisted banner for latest sample with zero external HTTP calls
+        $this->resetHttpFake();
         Http::fake();
-        $cropsResponse = $this->get('/crops');
+        $cropsResponse = $this->actingAs($owner)->get('/crops');
         $cropsResponse->assertStatus(200)
             ->assertSee('id="cropsMlBanner"', false)
             ->assertSee('Top Match: Rice');
         Http::assertNothingSent();
 
-        // 3. Recalculate endpoint updates coordinates
+        // 3. Recalculate endpoint updates coordinates (without shadowed Http::fake stack)
+        $this->resetHttpFake();
         $this->fakeAllExternalApis();
-        $refreshResp = $this->post("/report/{$code}/crop", [
+        $refreshResp = $this->actingAs($owner)->post("/report/{$code}/crop", [
             'latitude' => 14.2100,
             'longitude' => 121.1500,
         ]);
         $refreshResp->assertRedirect(route('report', ['id' => $code]));
 
         // 4. CSV Export appends trailing ML Crop & Climate columns cleanly
-        $csvResp = $this->get('/settings/export/samples');
+        $csvResp = $this->actingAs($owner)->get('/settings/export/samples');
         $csvResp->assertStatus(200);
         $csv = $csvResp->streamedContent();
         $this->assertStringContainsString('ML Top Crop', $csv);
@@ -171,17 +189,22 @@ class CropRecommendationIntegrationTest extends TestCase
         $this->assertStringContainsString('Rice', $csv);
     }
 
-    public function test_mobile_api_crop_recommendation_endpoints_require_auth_and_return_resource(): void
+    public function test_mobile_api_crop_recommendation_endpoints_require_sanctum_auth_and_enforce_throttle(): void
     {
         $this->fakeAllExternalApis();
 
         $this->getJson('/api/v1/mobile/samples/SS-2025-016/crop-recommendation')
             ->assertStatus(401);
 
-        $getResp = $this->withHeaders([
-            'X-Device-Token' => $this->validToken,
-        ])->getJson('/api/v1/mobile/samples/SS-2025-016/crop-recommendation');
+        $otherUser = User::factory()->create();
+        Sanctum::actingAs($otherUser);
+        $this->getJson('/api/v1/mobile/samples/SS-2025-016/crop-recommendation')
+            ->assertStatus(404);
 
+        $owner = $this->seededOperator();
+        Sanctum::actingAs($owner);
+
+        $getResp = $this->getJson('/api/v1/mobile/samples/SS-2025-016/crop-recommendation');
         $getResp->assertStatus(200)
             ->assertJsonStructure([
                 'success',
@@ -199,22 +222,36 @@ class CropRecommendationIntegrationTest extends TestCase
                 ],
             ]);
 
-        $postResp = $this->withHeaders([
-            'X-Device-Token' => $this->validToken,
-        ])->postJson('/api/v1/mobile/samples/SS-2025-016/crop-recommendation', [
+        $postResp = $this->postJson('/api/v1/mobile/samples/SS-2025-016/crop-recommendation', [
             'latitude' => 14.1800,
             'longitude' => 121.2500,
         ]);
-
         $postResp->assertStatus(201)
             ->assertJsonPath('success', true);
+
+        // Verify throttle:20,1 returns 429 on 21st POST within 1 minute
+        for ($i = 0; $i < 19; $i++) {
+            $this->postJson('/api/v1/mobile/samples/SS-2025-016/crop-recommendation', [
+                'latitude' => 14.1800,
+                'longitude' => 121.2500,
+            ])->assertStatus(201);
+        }
+
+        $this->postJson('/api/v1/mobile/samples/SS-2025-016/crop-recommendation', [
+            'latitude' => 14.1800,
+            'longitude' => 121.2500,
+        ])->assertStatus(429);
     }
 
-    public function test_sea_crop_catalog_is_seeded_to_40_crops_with_best_suitable_filters(): void
+    public function test_sea_crop_catalog_is_seeded_to_40_crops_with_self_hosted_images_and_filters(): void
     {
-        $this->assertSame(40, \App\Models\CropProfile::count());
+        $this->assertSame(40, CropProfile::count());
+        foreach (CropProfile::all() as $crop) {
+            $this->assertStringStartsWith('/images/crops/', (string) $crop->image_url);
+            $this->assertStringNotContainsString('unsplash.com', (string) $crop->image_url);
+        }
 
-        $resp = $this->get('/crops');
+        $resp = $this->actingAs($this->seededOperator())->get('/crops');
         $resp->assertStatus(200)
             ->assertSee('40 crops')
             ->assertSee('Best &amp; Suitable Only', false)
@@ -230,13 +267,15 @@ class CropRecommendationIntegrationTest extends TestCase
     public function test_report_renders_ml_thumbnails_and_post_fertilizer_projection(): void
     {
         $this->fakeAllExternalApis();
+        $owner = $this->seededOperator();
 
-        $reportResp = $this->get('/report/SS-2025-016');
+        $reportResp = $this->actingAs($owner)->get('/report/SS-2025-016');
         $reportResp->assertStatus(200)
             ->assertSee('id="postFertilizerCropSection"', false)
             ->assertSee('class="crop-ml-thumb"', false)
             ->assertSee('Projected Crop Suitability After', false);
 
+        Sanctum::actingAs($owner);
         $apiResp = $this->getJson('/api/v1/mobile/reports/SS-2025-016');
 
         $apiResp->assertStatus(200)

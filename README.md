@@ -1,59 +1,72 @@
-# SoilSense — IoT Soil Assessment & Crop Suitability Recommendation System
+# SoilSense — IoT Soil Assessment, Crop Suitability & Fertilizer Recommendation Platform
 
-SoilSense is an academic IoT and decision-support web application that ingests soil measurements from an ESP32 microcontroller, analyzes soil conditions according to agronomic standards, and provides crop suitability recommendations.
+SoilSense is an academic IoT and agronomic decision-support platform that ingests 4-channel soil telemetry (`pH`, `Moisture % VWC`, `Temperature °C`, and `Electrical Conductivity mS/cm`) from an ESP32 node, evaluates soil suitability against 40 documented crop profiles, predicts candidate crops and fertilizer types via a FastAPI scikit-learn microservice, and integrates 72-hour rainfall screening and 30-day seasonal climate context from Open-Meteo.
 
 ---
 
 ## Tech Stack
-- **Backend Framework**: Laravel 12 (PHP 8.2+)
-- **Database**: MySQL
-- **Frontend / Templating**: Blade templates, Tailwind CSS (via Vite)
-- **Data Visualization**: Chart.js (vanilla JS integration)
-- **IoT Hardware**: ESP32 with sensors for:
-  - Soil pH
-  - Soil Moisture (%)
-  - Soil Temperature (°C)
-  - Electrical Conductivity (EC in µS/cm)
-- **IoT Communication**: HTTP REST API with JSON payloads and token authentication
+- **Backend Framework**: Laravel 12 (PHP >= 8.2, Laravel Sanctum bearer tokens + web session authentication)
+- **Database**: SQLite (default, WAL mode + `IMMEDIATE` transaction locking + 10s `busy_timeout`) with optional MySQL / MariaDB support
+- **Frontend**: Blade templates, custom CSS, Vite 7, Chart.js (lazy-loaded), Vitest + jsdom
+- **ML Microservice**: Python 3.12, FastAPI, scikit-learn (`ml-service/`)
+- **IoT Hardware**: ESP32 (`firmware/SoilSense_ESP32.ino`) with 4 soil sensors:
+  - Soil pH (`0–14`)
+  - Soil Moisture (`% VWC` when gravimetrically calibrated, or `raw index`)
+  - Soil Temperature (`°C`, `-10` to `60`)
+  - Electrical Conductivity (`EC` in `mS/cm`, `0–30`)
 
 ---
 
 ## Core Capabilities
-1. **IoT Ingestion API**:
-   - Secure endpoint (`POST /api/v1/readings`) with device token authentication.
-   - Strict sensor data validation, anomaly bounds checking, and calibration offset support.
-   - Clear distinction between live hardware telemetry and simulated demonstration data (`is_demo`).
-2. **Soil Assessment Engine**:
-   - Classifies pH (acidic, neutral, alkaline), moisture (deficit, optimal, saturation), temperature, and electrical conductivity (salinity risk).
-   - Generates actionable agronomic recommendations (e.g., lime application, irrigation adjustments, salinity flushing).
-3. **Crop Suitability Engine**:
-   - Compares real-time soil data against verified agricultural reference values (FAO / USDA guidelines).
-   - Ranks crops into four tiers: **Highly Suitable**, **Moderately Suitable**, **Marginally Suitable**, and **Unsuitable**.
-4. **Interactive Dashboard**:
-   - Live telemetry status cards with dynamic color alerts.
-   - Historical trend analysis charts (24 hours, 7 days, 30 days).
-   - Crop matrix with match percentage and limiting factor diagnosis.
+1. **Authentication & Multi-User Isolation**:
+   - Web session login, registration, and logout (`/login`, `/register`, `/logout`) with per-user ownership on soil samples, assessments, reports, devices, and settings.
+   - Mobile Sanctum authentication (`/api/v1/mobile/auth/login`, `register`, `me`, `logout`) protecting all `/api/v1/mobile/*` endpoints.
+   - Secure ESP32 device token authentication (`Authorization: Bearer <token>` or `X-Device-Token`) using HMAC-SHA256 hashes (`IotDevice::hashToken`).
+2. **IoT Telemetry Ingestion (`POST /api/v1/readings`)**:
+   - Strict physical bounds validation, 10-second idempotency guard, calibration metadata tracking, and demo vs. live data flagging (`is_demo`).
+   - Built-in authenticated web device simulator (`POST /device/simulate`) without exposing device tokens to client JavaScript.
+3. **40-Crop Suitability & Farm Locator**:
+   - 40 Philippine and Southeast Asian crops (`database/seeders/CropSeeder.php`) backed by FAO EcoCrop, FAO Paper 29, DA-BAR, PhilRice, PCAARRD, and CIP guidelines, with local self-hosted crop imagery in `public/images/crops/`.
+   - Interactive Farm Locator (`Open-Meteo Geocoding` + `OpenStreetMap Nominatim` reverse geocoding + browser Geolocation) across `/analysis`, `/crops`, and `/report/{id}`.
+4. **ML Crop & Fertilizer Decision Support (4-Sensor, No N-P-K)**:
+   - **ML Soil & Climate Crop Prediction (`/predict-crop`)**: Predicts Top-3 crops from measured soil pH and 30-day Open-Meteo Archive seasonal climate, validated against SoilSense FAO/EcoCrop guardrails for EC, pH, moisture, and temperature.
+   - **Fertilizer Recommendation (`/predict`)**: Classifies recommended fertilizer grade (`Urea`, `DAP`, `MOP`, `SSP`, `NPK`, `Compost`, `Zinc Sulphate`) from 6 features (`pH`, `EC`, `moisture`, `temperature`, `crop`, `soil_type`), paired with deterministic crop-baseline `kg/ha` targets for all 40 crops, split application schedules, 72-hour Open-Meteo Rain Guard (`proceed` / `delay` / `manual_check`), and deterministic 4-sensor rule fallback.
+   - **Post-Fertilizer Crop Suitability Simulator**: Models short-term pH buffering and root-zone EC shifts for the initial recommended dose.
 5. **Data Export & Reporting**:
-   - Filterable reading logs with CSV export.
+   - Printable assessment reports, historical 4-sensor Chart.js trend lines (`/history`), formula-safe CSV exports (`/settings/export/samples`, `/settings/export/crops`), and profile avatar storage (`/storage/avatars/`).
 
 ---
 
 ## Getting Started
 
 ### 1. Prerequisites
-- PHP >= 8.2 (with `pdo_mysql`, `mbstring`, `openssl`, `curl` extensions enabled)
-- Composer >= 2.0
-- Node.js >= 18.0 & npm
-- MySQL Server (e.g., XAMPP MySQL)
+- **PHP** `>= 8.2` with `pdo_sqlite`, `mbstring`, `openssl`, `curl`, `gd`, `zip` (and `pdo_mysql` if using MySQL)
+- **Composer** `>= 2.0`
+- **Node.js** `>= 20.19` (or `>= 22.12`) & npm
+- **Python** `3.12` (for `ml-service/`)
 
-### 2. Environment Configuration
-Ensure MySQL is running, then copy the environment file and generate the application key if not already done:
+### 2. Quick Setup (SQLite Default)
+```bash
+composer run setup
+```
+Or step-by-step:
 ```bash
 cp .env.example .env
+composer install
 php artisan key:generate
+# Ensure database/database.sqlite exists (SQLite is the default)
+php -r "file_exists('database/database.sqlite') || touch('database/database.sqlite');"
+php artisan storage:link
+php artisan migrate --force
+php artisan db:seed
+npm install
+npm run build
 ```
 
-In `.env`, configure your database connection:
+> **Note on `UserSeeder` & `DeviceSeeder`:** When `SEED_DEMO_PASSWORD`, `DEMO_ESP32_01_TOKEN`, or `DEMO_ESP32_02_TOKEN` are unset in `.env`, the seeders generate strong random local credentials and print them once to the Artisan CLI output. Set those variables in `.env` if you want deterministic local credentials across re-seeds.
+
+### 3. Optional MySQL Configuration
+Update `.env` if you prefer MySQL / MariaDB over the default SQLite WAL setup:
 ```env
 DB_CONNECTION=mysql
 DB_HOST=127.0.0.1
@@ -63,203 +76,153 @@ DB_USERNAME=root
 DB_PASSWORD=
 ```
 
-### 3. Install Dependencies & Build Frontend
+### 4. Running Locally
 ```bash
-composer install
-npm install
-npm run build
-```
+# Cross-platform dev runner (Laravel server, queue worker, Vite dev server)
+composer run dev
 
-### 4. Database Setup & Seeding
-```bash
-# Run database migrations
-php artisan migrate
-
-# Seed reference crop data and demonstration device
-php artisan db:seed
-```
-
-### 5. Running the Application
-```bash
-# Start local development server
+# Or run Laravel directly:
 php artisan serve
 ```
+Access SoilSense at `http://127.0.0.1:8000` (note: `composer run dev:unix` additionally launches `php artisan pail`, which requires Unix `ext-pcntl`).
 
-Access the application in your browser at `http://127.0.0.1:8000`.
-
----
-
-## Project Structure
-- `app/Services/SoilAssessmentService.php`: Core soil evaluation and limiting factor identification.
-- `app/Services/CropSuitabilityService.php`: Crop requirement comparison and suitability scoring.
-- `app/Http/Controllers/Api/SensorReadingApiController.php`: IoT REST API endpoint for ESP32.
-- `app/Http/Controllers/Api/MobileApiController.php`: Mobile REST API endpoints for Flutter integration.
-- `app/Http/Controllers/SoilSenseController.php`: Dashboard and web interface controller.
-- `resources/views/`: Blade views styled with Tailwind CSS.
-- `database/seeders/CropSeeder.php`: Documented crop requirements (FAO standards).
+### 5. Running with Docker Compose
+Configure `.env` with `APP_KEY` and `ML_SERVICE_API_KEY` (see `.env.production.example`), then run:
+```bash
+docker compose up --build
+```
+- Laravel web app: `http://localhost:8000` (healthcheck: `/up`)
+- FastAPI ML microservice: `http://127.0.0.1:8001` (healthcheck: `/health`)
 
 ---
 
-## Mobile API
-The SoilSense mobile REST API (`/api/v1/mobile/*`) provides structured JSON endpoints consumed by the Flutter mobile application:
+## Mobile & IoT REST API
 
-| HTTP Method | Endpoint | Route Name | Description |
+### IoT Ingestion
+| Method | Endpoint | Auth | Description |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/api/v1/mobile/dashboard` | `api.v1.mobile.dashboard` | Structured measurement cards, active device status, recommended crops, and recent samples |
-| `GET` | `/api/v1/mobile/telemetry/latest` | `api.v1.mobile.telemetry.latest` | Most recent sensor reading with calibration metadata |
-| `GET` | `/api/v1/mobile/telemetry/history` | `api.v1.mobile.telemetry.history` | Telemetry series data for mobile chart widgets |
-| `GET` | `/api/v1/mobile/crops` | `api.v1.mobile.crops` | Crop catalog with pH, moisture, and temperature requirements |
-| `GET` | `/api/v1/mobile/crops/{name}` | `api.v1.mobile.crops.detail` | Individual crop profile details and reference thresholds |
-| `GET` | `/api/v1/mobile/samples` | `api.v1.mobile.samples` | Paginated soil sample history (15 per page) |
-| `POST` | `/api/v1/mobile/samples` | `api.v1.mobile.samples.store` | Record a new soil sample and execute automated assessment |
-| `GET` | `/api/v1/mobile/assessments/{id}` | `api.v1.mobile.assessments.show` | Assessment details, soil sample, and crop suitability evaluations |
-| `GET` | `/api/v1/mobile/reports` | `api.v1.mobile.reports` | Paginated sample assessment reports (15 per page) |
-| `GET` | `/api/v1/mobile/reports/{id}` | `api.v1.mobile.reports.show` | Comprehensive sample report with assessment, crop suitability, and measurements |
-| `GET` | `/api/v1/mobile/devices` | `api.v1.mobile.devices` | Registered IoT devices with latest sensor telemetry |
-| `GET` | `/api/v1/mobile/devices/{id}` | `api.v1.mobile.devices.show` | Single IoT device telemetry details and connection status |
-| `GET` | `/api/v1/mobile/samples/{id}/fertilizer` | `api.v1.mobile.samples.fertilizer` | Latest fertilizer recommendation, dosage schedule, and Rain Guard advisory (device token auth) |
-| `POST` | `/api/v1/mobile/samples/{id}/fertilizer` | `api.v1.mobile.samples.fertilizer.store` | Compute or refresh a fertilizer recommendation using 4-sensor telemetry + optional crop/soil type (device token auth) |
+| `POST` | `/api/v1/readings` | Device Bearer / `X-Device-Token` | Ingest 4-sensor ESP32 telemetry (`pH`, `moisture_percent`, `temperature_c`, `ec_ms_cm`) |
+
+### Mobile Auth & Endpoints (`/api/v1/mobile/*`)
+| Method | Endpoint | Auth | Description |
+| :--- | :--- | :--- | :--- |
+| `POST` | `/api/v1/mobile/auth/register` | Public (`throttle:10,1`) | Register mobile user and issue Sanctum Bearer token |
+| `POST` | `/api/v1/mobile/auth/login` | Public (`throttle:10,1`) | Authenticate user and issue Sanctum Bearer token |
+| `GET` | `/api/v1/mobile/auth/me` | `auth:sanctum` | Fetch authenticated user profile |
+| `POST` | `/api/v1/mobile/auth/logout` | `auth:sanctum` | Revoke current Sanctum access token |
+| `GET` | `/api/v1/mobile/dashboard` | `auth:sanctum` | User measurement cards, device status, crops, recent samples |
+| `GET` | `/api/v1/mobile/telemetry/latest` | `auth:sanctum` | Latest sensor reading owned by user |
+| `GET` | `/api/v1/mobile/telemetry/history` | `auth:sanctum` | Telemetry history series for mobile charts |
+| `GET` | `/api/v1/mobile/crops` | `auth:sanctum` | 40-crop catalog with pH, moisture, temperature (`min_temperature`/`max_temperature`), and EC bounds |
+| `GET` | `/api/v1/mobile/crops/{name}` | `auth:sanctum` | Crop detail profile and agronomic thresholds |
+| `GET` | `/api/v1/mobile/samples` | `auth:sanctum` | Paginated user soil samples |
+| `POST` | `/api/v1/mobile/samples` | `auth:sanctum` | Store soil sample and trigger assessment + recommendations |
+| `GET` | `/api/v1/mobile/assessments/{id}` | `auth:sanctum` | User soil assessment and ranked crop evaluations |
+| `GET` | `/api/v1/mobile/reports` | `auth:sanctum` | Paginated user sample assessment reports |
+| `GET` | `/api/v1/mobile/reports/{id}` | `auth:sanctum` | Detailed user sample report |
+| `GET` | `/api/v1/mobile/devices` | `auth:sanctum` | User IoT devices and latest telemetry |
+| `GET` | `/api/v1/mobile/devices/{id}` | `auth:sanctum` | Single user device details |
+| `GET` | `/api/v1/mobile/samples/{id}/fertilizer` | `auth:sanctum` | Latest fertilizer recommendation & Rain Guard advisory |
+| `POST` | `/api/v1/mobile/samples/{id}/fertilizer` | `auth:sanctum` | Compute/refresh fertilizer recommendation (`crop`, `soil_type`, coordinates) |
+| `GET` | `/api/v1/mobile/samples/{id}/crop-recommendation` | `auth:sanctum` | Latest ML soil + climate crop recommendation |
+| `POST` | `/api/v1/mobile/samples/{id}/crop-recommendation` | `auth:sanctum` | Compute/refresh ML crop recommendation with field coordinates |
 
 ---
 
-## Fertilizer Recommendation Module
-
-SoilSense includes a hybrid **Fertilizer Recommendation Module** that uses SoilSense's **4 hardware sensors (`pH`, `EC`, `moisture`, `temperature`) + `crop` and `soil_type`** (no soil N-P-K sensors or manual N-P-K inputs required), pairing a Python/FastAPI scikit-learn classifier with deterministic crop-baseline dosage math and a 72-hour Open-Meteo rainfall guard.
-
-### Architecture Overview
+## ML Microservice & Architecture (`ml-service/`)
 
 ```text
 +-------------------------------------------------------------------+
-|  Telemetry & Input Sources (4 Hardware Sensors Only)              |
-|  - ESP32 IoT Node (POST /api/v1/readings: pH, moisture, temp, EC) |
-|  - Web UI Analysis & Report Refresh (POST /report/{id}/fertilizer)|
-|  - Flutter Mobile App (GET/POST /api/v1/mobile/samples/{id}/...)  |
+|  Telemetry & Inputs (4 Hardware Sensors, No N-P-K)                |
+|  - ESP32 Node (POST /api/v1/readings: pH, moisture, temp, EC)     |
+|  - Web UI (/analysis, /report/{id}, /crops Farm Locator)          |
+|  - Flutter Mobile App (/api/v1/mobile/* via Sanctum Bearer token) |
 +---------------------------------+---------------------------------+
                                   |
                                   v
 +-------------------------------------------------------------------+
 |  Laravel 12 Orchestration Layer                                   |
+|  - SoilAssessmentService & CropSuitabilityService (40 crops)      |
 |  - FertilizerRecommendationService                                |
-|    ├── FertilizerPredictionService ──► FastAPI ml-service (/predict)
-|    │     (6 features: ph, ec, moisture, temperature, crop,        |
-|    │      soil_type; X-API-KEY auth + 4-sensor rule fallback)     |
-|    ├── FertilizerDosageCalculator  ──► config/fertilizer.php      |
-|    │     (crop-baseline kg/ha rate + split application schedule)  |
-|    └── RainGuardService            ──► Open-Meteo 72h Forecast    |
-|          (cached by rounded lat/lon; fail-safe manual_check)      |
+|    ├── FertilizerPredictionService  ──► FastAPI /predict          |
+|    ├── FertilizerDosageCalculator   ──► 40-crop kg/ha targets     |
+|    └── RainGuardService             ──► Open-Meteo 72h Forecast   |
+|  - CropRecommendationService                                      |
+|    ├── SeasonalClimateService       ──► Open-Meteo Archive 30d    |
+|    ├── CropPredictionService        ──► FastAPI /predict-crop     |
+|    └── FAO/EcoCrop Guardrails       ──► config/crop_ml.php        |
 +---------------------------------+---------------------------------+
                                   |
                                   v
 +-------------------------------------------------------------------+
-|  Persistence & Outputs                                            |
-|  - MySQL / SQLite (sensor_readings, fertilizer_recommendations)   |
-|  - Blade Report Card + History 4-Sensor Chart.js Trends           |
-|  - CSV Export (/settings/export/samples) & Mobile JSON Resource   |
+|  Persistence & Reporting                                          |
+|  - SQLite WAL (or MySQL) + File Sessions/Cache                    |
+|  - Blade Dashboard, Report Cards, 4-Sensor Chart.js & CSV Exports |
 +-------------------------------------------------------------------+
 ```
 
-### Environment Variables Reference
-
-#### Laravel (`.env`)
-
-| Variable | Default | Description |
-| :--- | :--- | :--- |
-| `ML_SERVICE_URL` | `http://127.0.0.1:8001` | Base URL of the FastAPI ML inference service |
-| `ML_SERVICE_API_KEY` | *(empty)* | Shared secret sent in `X-API-KEY` header; if unset, Laravel uses deterministic 4-sensor rule fallback |
-| `ML_SERVICE_TIMEOUT` | `5` | HTTP timeout in seconds for `/predict` requests |
-| `ML_SERVICE_RETRIES` | `1` | Retry count on transient ML service errors |
-| `ML_LOW_CONFIDENCE_THRESHOLD` | `0.55` | Predictions below this probability trigger low-confidence 4-sensor rule fallback |
-| `OPEN_METEO_URL` | `https://api.open-meteo.com/v1/forecast` | Open-Meteo hourly precipitation endpoint |
-| `OPEN_METEO_TIMEOUT` | `5` | HTTP timeout in seconds for weather queries |
-| `RAIN_GUARD_CACHE_TTL` | `3600` | Cache TTL in seconds for successful forecasts (keyed by rounded lat/lon) |
-| `RAIN_GUARD_THRESHOLD_MM` | `10.0` | 72-hour cumulative rainfall (mm) threshold that triggers `delay` |
-| `RAIN_GUARD_PROBABILITY_THRESHOLD` | `60` | Max hourly rain probability (%) threshold that triggers `delay` |
-| `DEFAULT_FIELD_LATITUDE` | `14.1699` | Fallback field latitude (Laguna, PH) when sample coordinates are absent |
-| `DEFAULT_FIELD_LONGITUDE` | `121.2441` | Fallback field longitude (Laguna, PH) when sample coordinates are absent |
-| `FERTILIZER_MAX_SINGLE_APP_KG_HA` | `150.0` | Maximum single-application rate before splitting across growth stages |
-
-#### FastAPI ML Microservice (`ml-service/.env`)
-
-| Variable | Default | Description |
-| :--- | :--- | :--- |
-| `ML_API_KEY` | *(required)* | API key verified via constant-time comparison on `/predict` and `/model-info` (fails closed with HTTP `503` if unset) |
-| `MODEL_PATH` | `models/model.joblib` | Path to the serialized scikit-learn `Pipeline` artifact |
-| `METADATA_PATH` | `models/metadata.json` | Path to model version, CV metrics, and feature schema metadata |
-| `LOW_CONFIDENCE_THRESHOLD` | `0.55` | Probability threshold for setting `low_confidence: true` in responses |
-| `CORS_ALLOWED_ORIGINS` | *(empty)* | Comma-separated allowed browser origins (wildcard `*` is disallowed) |
-
-### Training the ML Model
-
-1. Create a Python virtual environment and install dependencies:
-   ```bash
-   cd ml-service
-   python -m venv .venv
-   # Windows PowerShell:
-   .venv\Scripts\Activate.ps1
-   # macOS / Linux:
-   # source .venv/bin/activate
-   pip install -r requirements.txt
-   ```
-2. Place the training CSV at `ml-service/data/fertilizer_recommendation.csv` (gitignored) and run the training script:
-   ```bash
-   python training/train.py --data data/fertilizer_recommendation.csv
-   ```
-   This trains and evaluates candidate pipelines using 5-fold stratified CV on the **6 SoilSense-available features** (`Soil_pH`, `Electrical_Conductivity`, `Soil_Moisture`, `Temperature`, `Crop_Type`, `Soil_Type`), and outputs `models/model.joblib`, `models/metadata.json`, and `REPORT.md`.
-
-### Running the FastAPI ML Service
-
-**Option A — Local Uvicorn:**
+### Running `ml-service` Locally
 ```bash
 cd ml-service
 cp .env.example .env
-# Edit .env and set ML_API_KEY (must match Laravel ML_SERVICE_API_KEY)
+# Set ML_API_KEY in ml-service/.env to match Laravel's ML_SERVICE_API_KEY
 uvicorn app.main:app --host 127.0.0.1 --port 8001
 ```
+See [ml-service/README.md](ml-service/README.md) for training scripts (`training/train.py`, `training/train_crop.py`), SHA-256 artifact checksums, and synthetic-data caveats.
 
-**Option B — Docker:**
+---
+
+## Environment Variables Reference
+
+### Laravel (`.env` / `.env.production.example`)
+| Variable | Default | Description |
+| :--- | :--- | :--- |
+| `DB_CONNECTION` | `sqlite` | Database driver (`sqlite` default with WAL, or `mysql`) |
+| `DB_BUSY_TIMEOUT` | `10000` | SQLite lock wait timeout in milliseconds |
+| `DB_JOURNAL_MODE` | `WAL` | SQLite journal mode |
+| `DB_TRANSACTION_MODE` | `IMMEDIATE` | SQLite write transaction lock mode |
+| `SESSION_DRIVER` / `CACHE_STORE` | `file` | Prevents SQLite database lock contention on read routes |
+| `CORS_ALLOWED_ORIGINS` | `http://localhost:8000,http://127.0.0.1:8000` | Explicit comma-separated CORS allowlist (never `*`) |
+| `ML_SERVICE_URL` | `http://127.0.0.1:8001` | FastAPI ML inference service base URL |
+| `ML_SERVICE_API_KEY` | *(empty)* | Shared `X-API-KEY` secret; empty engages deterministic fallback |
+| `ML_LOW_CONFIDENCE_THRESHOLD` | `0.55` | Confidence threshold below which deterministic fallback engages |
+| `ML_CIRCUIT_BREAKER_SECONDS` | `60` | Cooldown window after upstream ML failure |
+| `OPEN_METEO_URL` | `https://api.open-meteo.com/v1/forecast` | 72h Rain Guard forecast endpoint |
+| `OPEN_METEO_ARCHIVE_URL` | `https://archive-api.open-meteo.com/v1/archive` | 30-day seasonal climate archive endpoint |
+| `OPEN_METEO_GEOCODING_URL` | `https://geocoding-api.open-meteo.com/v1/search` | Farm Locator place search endpoint |
+| `NOMINATIM_REVERSE_URL` | `https://nominatim.openstreetmap.org/reverse` | Farm Locator reverse geocoding endpoint |
+| `NOMINATIM_USER_AGENT` | `SoilSense-IoT-Research/1.0 (contact@example.edu.ph)` | Contact User-Agent sent to Nominatim |
+| `SEASONAL_CLIMATE_COOLDOWN_SECONDS` | `60` | Cooldown window on Open-Meteo Archive outages |
+| `RAIN_GUARD_THRESHOLD_MM` | `10.0` | 72-hour rainfall sum (mm) triggering `delay` advisory |
+| `RAIN_GUARD_PROBABILITY_THRESHOLD` | `60` | Max hourly precipitation probability (%) triggering `delay` |
+| `DEFAULT_FIELD_LATITUDE` / `LONGITUDE` | `14.1699` / `121.2441` | Default field coordinates (Laguna, PH) |
+| `FERTILIZER_MAX_SINGLE_APP_KG_HA` | `150.0` | Maximum single application rate before splitting |
+
+---
+
+## Running Tests & Audits
+
 ```bash
-cd ml-service
-docker build -t soilsense-ml:latest .
-docker run --rm -p 8001:8001 -e ML_API_KEY="replace-with-strong-random-api-key" soilsense-ml:latest
-```
+# Security & config validation
+composer validate --strict
+composer audit --no-dev
 
-Verify the service healthcheck (unauthenticated):
-```bash
-curl http://127.0.0.1:8001/health
-```
-
-### Running Laravel Migrations, Seeders & Web Server
-
-```bash
-php artisan migrate
-php artisan db:seed
-npm run build
-php artisan serve
-```
-
-### Running Both Test Suites
-
-**Laravel PHPUnit Suite (Unit + Feature + UI integration tests):**
-```bash
+# Laravel PHPUnit suite (isolated against .test URLs in phpunit.xml)
 php artisan test
-```
 
-**FastAPI & ML Artifact Pytest Suite:**
-```bash
-# From project root (Windows):
-ml-service\.venv\Scripts\pytest.exe -v ml-service\tests
+# Frontend Vite build + Vitest unit suite
+npm run build
+npm test
 
-# Or inside ml-service/ with venv activated:
+# FastAPI & ML artifact pytest suite
+cd ml-service
 pytest -v tests
 ```
 
-### Synthetic Dataset Caveats & Deterministic Dosage Separation
-
-- **Strict Separation of Responsibilities ("WHAT" vs. "HOW MUCH"):** The scikit-learn classifier predicts **which** fertilizer class to apply (`Urea`, `DAP`, `MOP`, `SSP`, `NPK`, `Compost`, `Zinc Sulphate`) from SoilSense's 4 hardware sensors + `crop` and `soil_type`, with deterministic 4-sensor agronomic fallback (`pH < 5.5 -> Compost`, `pH > 7.8 -> Zinc Sulphate`, `EC > 2.5 -> Compost`, else balanced `NPK`) when ML confidence is below threshold or telemetry is incomplete/uncalibrated. All dosage rates (`kg/ha`) and split schedules are calculated deterministically in Laravel (`App\Services\FertilizerDosageCalculator`) from regional crop baseline targets in `config/fertilizer.php` without soil N-P-K subtraction.
-- **Synthetic Training Data Caveats:** As audited in `ml-service/REPORT.md`, the 10,000-row reference CSV is 100% synthetic and without soil N-P-K measurements (which are not collected by SoilSense's 4-sensor hardware), ML accuracy on neutral soils is limited and primarily captures pH/salinity rules and class priors. Low-confidence predictions automatically engage the deterministic 4-sensor fallback.
-- **Agronomic Advisory Disclaimer:** All SoilSense fertilizer outputs are decision-support advisories based on 4-sensor telemetry and crop baseline targets without laboratory N-P-K soil testing. Always validate fertilizer product selection, kg/ha dosage rates, and weather timing with a local agronomist or accredited soil testing laboratory before field application.
-
 ---
+
+## Agronomic Disclaimer
+SoilSense outputs are preliminary decision-support advisories derived from 4-channel in-situ sensor measurements (`pH`, `Moisture`, `Temperature`, `EC` in `mS/cm`), literature thresholds, and regional weather data without laboratory soil N-P-K testing. Always validate crop selection, fertilizer products, application rates, and timing with an accredited soil laboratory or local agronomist.
 
 ## License
 Academic and open-source project.

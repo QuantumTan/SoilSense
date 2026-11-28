@@ -16,7 +16,7 @@ class CropSeeder extends Seeder
                 'scientific_name' => 'Solanum lycopersicum',
                 'category' => 'Fruit vegetables',
                 'description' => 'A widely grown warm-season fruit vegetable. Sensitive to waterlogging and severe salinity, but adaptable to slightly acidic to neutral soils.',
-                'image_url' => 'https://images.unsplash.com/photo-1592924357228-91a4daadcfea?auto=format&fit=crop&q=80&w=800',
+                'image_url' => '/images/crops/tomato.jpg',
                 'requirements' => [
                     'min_ph' => 5.5,
                     'max_ph' => 7.5,
@@ -44,7 +44,7 @@ class CropSeeder extends Seeder
                 'scientific_name' => 'Brassica rapa subsp. chinensis',
                 'category' => 'Leafy vegetables',
                 'description' => 'A fast-growing, popular brassica in the Philippines. Requires uniform moisture, high nitrogen availability, and near-neutral soil pH.',
-                'image_url' => 'https://images.unsplash.com/photo-1486328228599-85db4443971f?auto=format&fit=crop&q=80&w=800',
+                'image_url' => '/images/crops/pechay.jpg',
                 'requirements' => [
                     'min_ph' => 6.0,
                     'max_ph' => 7.5,
@@ -72,7 +72,7 @@ class CropSeeder extends Seeder
                 'scientific_name' => 'Solanum melongena',
                 'category' => 'Fruit vegetables',
                 'description' => 'A resilient solanaceous crop widely cultivated throughout the Philippines. Requires deep, fertile, well-drained loamy soil.',
-                'image_url' => 'https://images.unsplash.com/photo-1659261200833-ec8761558af7?auto=format&fit=crop&q=80&w=800',
+                'image_url' => '/images/crops/eggplant.jpg',
                 'requirements' => [
                     'min_ph' => 5.5,
                     'max_ph' => 6.8,
@@ -100,7 +100,7 @@ class CropSeeder extends Seeder
                 'scientific_name' => 'Abelmoschus esculentus',
                 'category' => 'Fruit vegetables',
                 'description' => 'A drought-hardy, heat-tolerant warm-season crop. Grows on a wide variety of soils provided they are well drained.',
-                'image_url' => 'https://images.unsplash.com/photo-1425543103986-22abb7d7e8d2?auto=format&fit=crop&q=80&w=800',
+                'image_url' => '/images/crops/okra.jpg',
                 'requirements' => [
                     'min_ph' => 6.0,
                     'max_ph' => 6.8,
@@ -128,7 +128,7 @@ class CropSeeder extends Seeder
                 'scientific_name' => 'Cucumis sativus',
                 'category' => 'Fruit vegetables',
                 'description' => 'A climbing cucurbit requiring steady moisture and high organic matter. Extremely sensitive to salinity and dry periods.',
-                'image_url' => 'https://images.unsplash.com/photo-1604977042946-1eecc30f269e?auto=format&fit=crop&q=80&w=800',
+                'image_url' => '/images/crops/cucumber.jpg',
                 'requirements' => [
                     'min_ph' => 6.0,
                     'max_ph' => 7.0,
@@ -156,7 +156,7 @@ class CropSeeder extends Seeder
                 'scientific_name' => 'Lactuca sativa',
                 'category' => 'Leafy vegetables',
                 'description' => 'A cool-season leafy vegetable. Highly responsive to good drainage and moderate soil moisture, but vulnerable to heat stress.',
-                'image_url' => 'https://images.unsplash.com/photo-1622206151226-18ca2c9ab4a1?auto=format&fit=crop&q=80&w=800',
+                'image_url' => '/images/crops/lettuce.jpg',
                 'requirements' => [
                     'min_ph' => 6.0,
                     'max_ph' => 7.0,
@@ -184,7 +184,7 @@ class CropSeeder extends Seeder
                 'scientific_name' => 'Capsicum frutescens',
                 'category' => 'Fruit vegetables',
                 'description' => 'A pungent tropical perennial pepper widely cultivated in the Philippines (Siling Labuyo). Thrives in warm climates with well-aerated sandy loam.',
-                'image_url' => 'https://images.unsplash.com/photo-1588252303782-cb80119abd6d?auto=format&fit=crop&q=80&w=800',
+                'image_url' => '/images/crops/hot-pepper.jpg',
                 'requirements' => [
                     'min_ph' => 5.5,
                     'max_ph' => 7.0,
@@ -212,7 +212,7 @@ class CropSeeder extends Seeder
                 'scientific_name' => 'Vigna unguiculata subsp. sesquipedalis',
                 'category' => 'Legumes & pods',
                 'description' => 'A vigorous tropical climbing legume (Sitaw) yielding tender, elongated pods. Enriches soil through symbiotic nitrogen fixation.',
-                'image_url' => 'https://images.unsplash.com/photo-1652500777566-43dba7e8b6bc?auto=format&fit=crop&q=80&w=800',
+                'image_url' => '/images/crops/string-beans.jpg',
                 'requirements' => [
                     'min_ph' => 5.5,
                     'max_ph' => 6.8,
@@ -240,7 +240,7 @@ class CropSeeder extends Seeder
                 'scientific_name' => 'Momordica charantia',
                 'category' => 'Fruit vegetables',
                 'description' => 'A fast-growing tropical climbing vine (Ampalaya) prized for dietary antioxidant and culinary qualities. Requires sturdy trellising and organic loam.',
-                'image_url' => 'https://images.unsplash.com/photo-1763266065684-a32c71bbd82f?auto=format&fit=crop&q=80&w=800',
+                'image_url' => '/images/crops/bitter-gourd.jpg',
                 'requirements' => [
                     'min_ph' => 6.0,
                     'max_ph' => 7.0,
@@ -268,7 +268,7 @@ class CropSeeder extends Seeder
                 'scientific_name' => 'Cucurbita moschata',
                 'category' => 'Fruit vegetables',
                 'description' => 'A resilient, spreading tropical cucurbit (Kalabasa) with deep taproots and broad foliage. Highly tolerant to tropical warmth and dry intervals.',
-                'image_url' => 'https://images.unsplash.com/photo-1590672171385-ab6f0d73ba64?auto=format&fit=crop&q=80&w=800',
+                'image_url' => '/images/crops/squash.jpg',
                 'requirements' => [
                     'min_ph' => 5.6,
                     'max_ph' => 7.0,
@@ -296,7 +296,7 @@ class CropSeeder extends Seeder
                 'scientific_name' => 'Solanum tuberosum',
                 'category' => 'Root & tuber crops',
                 'description' => 'A premier cool-season starchy tuber crop (Patatas) cultivated in highland areas such as Benguet and Bukidnon. Demands friable, well-aerated sandy loam with slightly acidic pH to suppress scab disease.',
-                'image_url' => 'https://images.unsplash.com/photo-1518977676601-b53f82aba655?auto=format&fit=crop&q=80&w=800',
+                'image_url' => '/images/crops/potato.jpg',
                 'requirements' => [
                     'min_ph' => 4.8,
                     'max_ph' => 6.5,
@@ -324,7 +324,7 @@ class CropSeeder extends Seeder
                 'scientific_name' => 'Zea mays',
                 'category' => 'Grain & cereal crops',
                 'description' => 'A high-yielding cereal grain (Mais). Demands fertile, well-drained loamy soil with high organic matter and consistent moisture throughout vegetative and silking stages.',
-                'image_url' => 'https://images.unsplash.com/photo-1551754655-cd27e38d2076?auto=format&fit=crop&q=80&w=800',
+                'image_url' => '/images/crops/sweet-corn.jpg',
                 'requirements' => [
                     'min_ph' => 5.8,
                     'max_ph' => 7.0,
@@ -352,7 +352,7 @@ class CropSeeder extends Seeder
                 'scientific_name' => 'Brassica oleracea var. capitata',
                 'category' => 'Leafy vegetables',
                 'description' => 'A heavy-heading brassica (Repolyo) requiring cool temperatures, high soil moisture, and neutral to slightly acidic pH.',
-                'image_url' => 'https://images.unsplash.com/photo-1556801712-76c8eb07bbc9?auto=format&fit=crop&q=80&w=800',
+                'image_url' => '/images/crops/cabbage.jpg',
                 'requirements' => [
                     'min_ph' => 6.0,
                     'max_ph' => 7.5,
@@ -380,7 +380,7 @@ class CropSeeder extends Seeder
                 'scientific_name' => 'Capsicum annuum',
                 'category' => 'Fruit vegetables',
                 'description' => 'A sweet, thick-walled solanaceous fruit vegetable. Requires uniform root-zone moisture, good aeration, and moderate ambient temperatures.',
-                'image_url' => 'https://images.unsplash.com/photo-1563565375-f3fdfdbefa83?auto=format&fit=crop&q=80&w=800',
+                'image_url' => '/images/crops/bell-pepper.jpg',
                 'requirements' => [
                     'min_ph' => 6.0,
                     'max_ph' => 7.0,
@@ -408,7 +408,7 @@ class CropSeeder extends Seeder
                 'scientific_name' => 'Daucus carota subsp. sativus',
                 'category' => 'Root & tuber crops',
                 'description' => 'A biennial taproot vegetable rich in carotene. Requires loose, friable, stone-free sandy loam to prevent root fork and stunted growth.',
-                'image_url' => 'https://images.unsplash.com/photo-1598170845058-32b9d6a5da37?auto=format&fit=crop&q=80&w=800',
+                'image_url' => '/images/crops/carrot.jpg',
                 'requirements' => [
                     'min_ph' => 5.5,
                     'max_ph' => 7.0,
@@ -436,7 +436,7 @@ class CropSeeder extends Seeder
                 'scientific_name' => 'Raphanus sativus',
                 'category' => 'Root & tuber crops',
                 'description' => 'A rapid-cycle cruciferous root vegetable (Labanos). Reaches harvest maturity in 35 to 50 days with uniform root moisture and loose soil.',
-                'image_url' => 'https://images.unsplash.com/photo-1649544923741-289fa5d8bcb4?auto=format&fit=crop&q=80&w=800',
+                'image_url' => '/images/crops/radish.jpg',
                 'requirements' => [
                     'min_ph' => 6.0,
                     'max_ph' => 7.0,

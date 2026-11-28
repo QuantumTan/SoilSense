@@ -7,13 +7,16 @@ use App\Models\SensorReading;
 use App\Models\SoilAssessment;
 use App\Models\SoilSample;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
 
 class CropPredictionService
 {
     public const FALLBACK_MODEL_VERSION = 'fao-fallback-v1';
+    public const CIRCUIT_BREAKER_KEY = 'ml:service:down';
 
     public function __construct(
         protected ?CropSuitabilityService $cropSuitabilityService = null
@@ -74,13 +77,12 @@ class CropPredictionService
         $retryTimes = max(0, (int) ($mlConfig['retry_times'] ?? 1));
         $threshold = (float) ($mlConfig['low_confidence_threshold'] ?? 0.55);
         $cooldownSeconds = max(0, (int) ($mlConfig['circuit_breaker_seconds'] ?? 60));
-        $downKey = 'ml:crop:down';
 
-        if ($cooldownSeconds > 0 && Cache::get($downKey)) {
+        if ($cooldownSeconds > 0 && Cache::has(self::CIRCUIT_BREAKER_KEY)) {
             return $this->buildFallbackPrediction(
                 $reading,
                 $assessment,
-                'ML crop prediction service is temporarily cooling down after a prior failure; using deterministic FAO suitability fallback.'
+                'ML service is temporarily cooling down after a prior failure; using deterministic FAO suitability fallback.'
             );
         }
 
@@ -90,6 +92,8 @@ class CropPredictionService
             'climate_humidity' => (float) ($climateContext['mean_humidity_pct'] ?? 80.0),
             'climate_rainfall' => (float) ($climateContext['seasonal_rainfall_mm'] ?? 120.0),
         ];
+
+        $endpoint = "{$baseUrl}/predict-crop";
 
         try {
             $connectTimeout = min(2, $timeoutSeconds);
@@ -102,31 +106,69 @@ class CropPredictionService
                 $request = $request->retry(
                     1 + $retryTimes,
                     10,
-                    fn (\Exception $e) => !($e instanceof ConnectionException),
+                    fn (\Exception $e) => $e instanceof ConnectionException
+                        || ($e instanceof RequestException && ($e->response->serverError() || $e->response->status() === 429)),
                     throw: false
                 );
             }
 
-            $response = $request->post("{$baseUrl}/predict-crop", $payload);
-        } catch (\Throwable $e) {
+            $response = $request->post($endpoint, $payload);
+        } catch (ConnectionException $e) {
+            Log::warning('ML crop prediction service connection failed', [
+                'sample_id' => $sample?->id,
+                'reading_id' => $reading->id,
+                'endpoint' => $endpoint,
+                'exception' => $e::class,
+                'message' => $e->getMessage(),
+            ]);
+
             if ($cooldownSeconds > 0) {
-                Cache::put($downKey, true, $cooldownSeconds);
+                Cache::put(self::CIRCUIT_BREAKER_KEY, true, $cooldownSeconds);
             }
+
             return $this->buildFallbackPrediction(
                 $reading,
                 $assessment,
-                'ML crop service request failed: ' . $e->getMessage()
+                'ML crop prediction service connection timed out or could not be reached; using deterministic FAO suitability fallback.'
+            );
+        } catch (\Throwable $e) {
+            Log::error('Unexpected error calling ML crop prediction service', [
+                'sample_id' => $sample?->id,
+                'reading_id' => $reading->id,
+                'endpoint' => $endpoint,
+                'exception' => $e::class,
+                'message' => $e->getMessage(),
+            ]);
+
+            if ($cooldownSeconds > 0) {
+                Cache::put(self::CIRCUIT_BREAKER_KEY, true, $cooldownSeconds);
+            }
+
+            return $this->buildFallbackPrediction(
+                $reading,
+                $assessment,
+                'ML crop prediction service encountered an unexpected error; using deterministic FAO suitability fallback.'
             );
         }
 
         if (!$response->successful()) {
-            if ($cooldownSeconds > 0 && $response->status() >= 500) {
-                Cache::put($downKey, true, $cooldownSeconds);
+            $status = $response->status();
+            $logLevel = in_array($status, [401, 403], true) ? 'error' : 'warning';
+            Log::{$logLevel}('ML crop prediction service returned unsuccessful HTTP status', [
+                'sample_id' => $sample?->id,
+                'reading_id' => $reading->id,
+                'endpoint' => $endpoint,
+                'status' => $status,
+            ]);
+
+            if ($cooldownSeconds > 0 && ($response->serverError() || $status === 429)) {
+                Cache::put(self::CIRCUIT_BREAKER_KEY, true, $cooldownSeconds);
             }
+
             return $this->buildFallbackPrediction(
                 $reading,
                 $assessment,
-                sprintf('ML crop service returned HTTP %d.', $response->status())
+                sprintf('ML crop service returned HTTP %d.', $status)
             );
         }
 
@@ -140,6 +182,12 @@ class CropPredictionService
             || !is_array($data['top_predictions'])
             || count($data['top_predictions']) === 0
         ) {
+            Log::warning('ML crop prediction service returned malformed JSON payload', [
+                'sample_id' => $sample?->id,
+                'reading_id' => $reading->id,
+                'endpoint' => $endpoint,
+            ]);
+
             return $this->buildFallbackPrediction(
                 $reading,
                 $assessment,
@@ -215,12 +263,11 @@ class CropPredictionService
         string $reason,
         ?array $lowConfidenceMlTop = null
     ): array {
+        $reverseAliasMap = $this->buildReverseCatalogMap();
         $topCrops = [];
 
         if ($assessment !== null) {
-            $evaluations = $assessment->relationLoaded('cropEvaluations')
-                ? $assessment->cropEvaluations
-                : $assessment->cropEvaluations()->with('crop')->get();
+            $evaluations = $assessment->getOrderedCropEvaluations();
 
             foreach ($evaluations->take(3) as $eval) {
                 $name = (string) ($eval->crop?->name ?? '');
@@ -229,8 +276,9 @@ class CropPredictionService
                 }
                 $prob = $eval->match_score !== null ? round(min(0.95, max(0.25, ((float) $eval->match_score) / 100.0)), 4) : 0.40;
                 $topCrops[] = [
-                    'crop' => strtolower(str_replace(' ', '_', $name)),
+                    'crop' => $reverseAliasMap[strtolower(trim($name))] ?? strtolower(str_replace(' ', '_', $name)),
                     'display_name' => $name,
+                    'catalog_crop_name' => $name,
                     'probability' => $prob,
                 ];
             }
@@ -247,22 +295,27 @@ class CropPredictionService
                             ? round(min(0.95, max(0.25, ((float) $row['match_score']) / 100.0)), 4)
                             : 0.40;
                         $topCrops[] = [
-                            'crop' => strtolower(str_replace(' ', '_', $name)),
+                            'crop' => $reverseAliasMap[strtolower(trim($name))] ?? strtolower(str_replace(' ', '_', $name)),
                             'display_name' => $name,
+                            'catalog_crop_name' => $name,
                             'probability' => $score,
                         ];
                     }
                 }
             } catch (\Throwable $e) {
-                // Allow unit tests or DB-less contexts to fall back cleanly
+                Log::warning('Unable to query CropProfile table for FAO fallback; using static baseline crops', [
+                    'reading_id' => $reading->id,
+                    'exception' => $e::class,
+                    'message' => $e->getMessage(),
+                ]);
             }
         }
 
         if ($topCrops === []) {
             $topCrops = $lowConfidenceMlTop ?? [
-                ['crop' => 'tomato', 'display_name' => 'Tomato', 'probability' => 0.40],
-                ['crop' => 'sweet_corn', 'display_name' => 'Sweet Corn', 'probability' => 0.35],
-                ['crop' => 'eggplant', 'display_name' => 'Eggplant', 'probability' => 0.25],
+                ['crop' => 'tomato', 'display_name' => 'Tomato', 'catalog_crop_name' => 'Tomato', 'probability' => 0.40],
+                ['crop' => 'maize', 'display_name' => 'Sweet Corn', 'catalog_crop_name' => 'Sweet Corn', 'probability' => 0.35],
+                ['crop' => 'eggplant', 'display_name' => 'Eggplant', 'catalog_crop_name' => 'Eggplant', 'probability' => 0.25],
             ];
         }
 
@@ -277,5 +330,23 @@ class CropPredictionService
             'fallback_used' => true,
             'fallback_reason' => $reason,
         ];
+    }
+
+    /**
+     * Map lowercase catalog crop names back to Kaggle guardrail keys where aliased.
+     *
+     * @return array<string, string>
+     */
+    protected function buildReverseCatalogMap(): array
+    {
+        $map = [];
+        foreach ((array) config('crop_ml.guardrails', []) as $mlKey => $rule) {
+            $alias = $rule['catalog_alias'] ?? null;
+            if (is_string($alias) && trim($alias) !== '') {
+                $map[strtolower(trim($alias))] = strtolower((string) $mlKey);
+            }
+        }
+
+        return $map;
     }
 }

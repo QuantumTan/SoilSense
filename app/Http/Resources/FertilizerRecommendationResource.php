@@ -26,6 +26,7 @@ class FertilizerRecommendationResource extends JsonResource
             'rain_advisory' => $this->rain_advisory,
             'model_version' => $this->model_version,
             'fallback_used' => (bool) $this->fallback_used,
+            'fallback_reason' => $this->fallback_reason,
             'created_at' => $this->created_at?->toIso8601String(),
         ];
     }

@@ -5,11 +5,15 @@ namespace Database\Seeders;
 use App\Models\User;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 
 class UserSeeder extends Seeder
 {
     public function run(): void
     {
+        $configuredPassword = trim((string) env('SEED_DEMO_PASSWORD', ''));
+        $password = $configuredPassword !== '' ? $configuredPassword : Str::random(20);
+
         User::updateOrCreate(
             ['email' => 'juan@example.edu.ph'],
             [
@@ -18,7 +22,7 @@ class UserSeeder extends Seeder
                 'organization' => 'University Research Farm',
                 'region' => 'CALABARZON',
                 'phone' => '+63 917 123 4567',
-                'password' => Hash::make('password123'),
+                'password' => Hash::make($password),
                 'email_verified_at' => now(),
                 'preferences' => [
                     'temp_unit' => 'C',
@@ -36,5 +40,9 @@ class UserSeeder extends Seeder
                 ],
             ]
         );
+
+        if ($configuredPassword === '') {
+            $this->command?->info("UserSeeder: generated demo operator password for juan@example.edu.ph -> {$password}");
+        }
     }
 }

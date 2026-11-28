@@ -1,1 +1,1 @@
-"""SoilSense Fertilizer Recommendation FastAPI service package."""
+"""SoilSense Fertilizer and Crop Classification FastAPI service package."""

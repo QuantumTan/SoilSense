@@ -9,18 +9,12 @@ use App\Models\SoilAssessment;
 use App\Models\SoilSample;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use InvalidArgumentException;
 use RuntimeException;
 
 class FertilizerRecommendationService
 {
-    private const TIER_PRIORITY = [
-        CropSuitabilityService::TIER_STRONG_MATCH => 1,
-        CropSuitabilityService::TIER_POTENTIAL_MATCH => 2,
-        CropSuitabilityService::TIER_LIMITED_MATCH => 3,
-        CropSuitabilityService::TIER_INSUFFICIENT_DATA => 4,
-    ];
-
     public function __construct(
         protected CropSuitabilityService $cropSuitabilityService,
         protected FertilizerPredictionService $predictionService,
@@ -36,13 +30,15 @@ class FertilizerRecommendationService
         SoilSample $sample,
         ?SensorReading $reading = null,
         ?SoilAssessment $assessment = null,
-        ?string $crop = null
+        ?string $crop = null,
+        ?array $rainAdvisory = null
     ): FertilizerRecommendation {
-        return $this->recommendTopCrops($sample, $reading, $assessment, 1, $crop)->first();
+        return $this->recommendTopCrops($sample, $reading, $assessment, 1, $crop, $rainAdvisory)->first();
     }
 
     /**
      * Generate and persist fertilizer recommendations for up to $topN ranked crops (or a single specified crop).
+     * External weather/ML HTTP calls run completely outside DB transactions to prevent SQLite write-lock contention.
      *
      * @return Collection<int, FertilizerRecommendation>
      */
@@ -51,7 +47,8 @@ class FertilizerRecommendationService
         ?SensorReading $reading = null,
         ?SoilAssessment $assessment = null,
         int $topN = 1,
-        ?string $crop = null
+        ?string $crop = null,
+        ?array $rainAdvisory = null
     ): Collection {
         $reading ??= $sample->latestReading;
         if ($reading === null) {
@@ -70,32 +67,45 @@ class FertilizerRecommendationService
         }
 
         $targetCrops = $this->resolveTargetCrops($sample, $reading, $assessment, max(1, $topN), $crop);
-        $rainAdvisory = $this->rainGuardService->assess($sample);
+        $rainAdvisory ??= $this->rainGuardService->assess($sample);
 
-        return DB::transaction(function () use ($sample, $reading, $targetCrops, $rainAdvisory): Collection {
+        $preparedRows = [];
+        $hasFallbackReasonCol = Schema::hasColumn('fertilizer_recommendations', 'fallback_reason');
+
+        foreach ($targetCrops as $targetCrop) {
+            $prediction = $this->predictionService->predict($reading, $targetCrop, $sample);
+
+            $dosage = $this->dosageCalculator->calculate(
+                $prediction['predicted_fertilizer'],
+                $targetCrop,
+                $reading
+            );
+
+            $row = [
+                'reading_id' => $reading->id,
+                'crop' => $targetCrop,
+                'predicted_fertilizer' => $prediction['predicted_fertilizer'],
+                'confidence' => $prediction['confidence'],
+                'top_predictions' => $prediction['top_predictions'],
+                'dose_kg_ha' => $dosage['dose_kg_ha'],
+                'split_schedule' => $dosage['split_schedule'],
+                'rain_advisory' => $rainAdvisory,
+                'model_version' => $prediction['model_version'],
+                'fallback_used' => $prediction['fallback_used'],
+            ];
+
+            if ($hasFallbackReasonCol) {
+                $row['fallback_reason'] = $prediction['fallback_reason'] ?? null;
+            }
+
+            $preparedRows[] = $row;
+        }
+
+        return DB::transaction(function () use ($preparedRows): Collection {
             $recommendations = collect();
 
-            foreach ($targetCrops as $targetCrop) {
-                $prediction = $this->predictionService->predict($reading, $targetCrop, $sample);
-
-                $dosage = $this->dosageCalculator->calculate(
-                    $prediction['predicted_fertilizer'],
-                    $targetCrop,
-                    $reading
-                );
-
-                $recommendations->push(FertilizerRecommendation::create([
-                    'reading_id' => $reading->id,
-                    'crop' => $targetCrop,
-                    'predicted_fertilizer' => $prediction['predicted_fertilizer'],
-                    'confidence' => $prediction['confidence'],
-                    'top_predictions' => $prediction['top_predictions'],
-                    'dose_kg_ha' => $dosage['dose_kg_ha'],
-                    'split_schedule' => $dosage['split_schedule'],
-                    'rain_advisory' => $rainAdvisory,
-                    'model_version' => $prediction['model_version'],
-                    'fallback_used' => $prediction['fallback_used'],
-                ]));
+            foreach ($preparedRows as $row) {
+                $recommendations->push(FertilizerRecommendation::create($row));
             }
 
             return $recommendations;
@@ -121,27 +131,14 @@ class FertilizerRecommendationService
         $assessment ??= $sample->latestAssessment;
 
         if ($assessment !== null) {
-            $evaluations = $assessment->relationLoaded('cropEvaluations')
-                ? $assessment->cropEvaluations
-                : $assessment->cropEvaluations()->with('crop')->get();
+            $evaluations = $assessment->getOrderedCropEvaluations();
 
             if ($evaluations->isNotEmpty()) {
-                $ranked = $evaluations
+                $names = $evaluations
                     ->filter(fn ($eval) => $eval->crop !== null && trim((string) $eval->crop->name) !== '')
-                    ->sort(function ($a, $b) {
-                        $rankA = self::TIER_PRIORITY[$a->suitability_tier] ?? 99;
-                        $rankB = self::TIER_PRIORITY[$b->suitability_tier] ?? 99;
-                        if ($rankA !== $rankB) {
-                            return $rankA <=> $rankB;
-                        }
-                        return ($b->match_score ?? -1.0) <=> ($a->match_score ?? -1.0);
-                    })
-                    ->values();
-
-                $names = $ranked
-                    ->take($topN)
                     ->map(fn ($eval) => (string) $eval->crop->name)
                     ->unique()
+                    ->take($topN)
                     ->values()
                     ->all();
 

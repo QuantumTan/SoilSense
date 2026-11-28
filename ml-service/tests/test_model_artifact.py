@@ -204,7 +204,8 @@ def test_training_pipeline_accepts_6_feature_csv_without_npk_columns(tmp_path: P
     pd.DataFrame(rows).to_csv(csv_path, index=False)
 
     out_dir = tmp_path / "models"
-    meta = train_and_export(csv_path, out_dir, random_state=42, dataset_origin="auto")
+    with joblib.parallel_backend("threading", n_jobs=1):
+        meta = train_and_export(csv_path, out_dir, random_state=42, dataset_origin="auto")
     assert meta["features"] == EXPECTED_FEATURES_6
     assert meta["ablation_6_vs_19"]["ablation_skipped"] is True
     assert meta["synthetic_dataset_notes"]["is_synthetic"] is False

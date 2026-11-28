@@ -23,6 +23,7 @@ class FertilizerRecommendation extends Model
         'rain_advisory',
         'model_version',
         'fallback_used',
+        'fallback_reason',
     ];
 
     protected $casts = [

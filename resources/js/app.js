@@ -1,71 +1,54 @@
-import './bootstrap';
 import { initFarmLocators } from './farm-locator';
+import { initCropCatalog } from './crop-catalog';
+import { initHistoryCompare } from './history-compare';
+import { initAnalysisWizard } from './analysis-wizard';
+import { initDeviceSimulator } from './device-simulator';
+import { initSettingsPage } from './settings-page';
+import { initReportPage } from './report-page';
+import { initAuthForms, sanitizeMoistureTrendSeries, showToast } from './ui-helpers';
 
 async function loadChartConstructor() {
     if (window.Chart) return window.Chart;
-    const { default: Chart } = await import('chart.js/auto');
+    const {
+        Chart,
+        LineController,
+        LineElement,
+        PointElement,
+        LinearScale,
+        CategoryScale,
+        Tooltip,
+        Legend,
+        Filler,
+    } = await import('chart.js');
+
+    Chart.register(
+        LineController,
+        LineElement,
+        PointElement,
+        LinearScale,
+        CategoryScale,
+        Tooltip,
+        Legend,
+        Filler
+    );
+
     window.Chart = Chart;
     return Chart;
 }
 
-// Shared UI utilities (non-blocking inline toast replacing window.alert)
 window.SoilSenseUI = {
-    toast(message, type = 'info') {
-        const container = document.getElementById('globalToastContainer');
-        if (!container) return;
-
-        const toneMap = {
-            success: { cls: 'success', icon: '<path d="m5 12 4 4L19 6"/>' },
-            error: { cls: 'error', icon: '<circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>' },
-            warning: { cls: 'demo', icon: '<path d="M10.3 3.9 1.8 18.2A2 2 0 0 0 3.5 21h17a2 2 0 0 0 1.7-2.8L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4"/><path d="M12 17h.01"/>' },
-            info: { cls: 'evidence', icon: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>' },
-        };
-        const cfg = toneMap[type] || toneMap.info;
-
-        const banner = document.createElement('div');
-        banner.className = `notice ${cfg.cls} toast-banner`;
-        banner.setAttribute('role', type === 'error' ? 'alert' : 'status');
-
-        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-        svg.setAttribute('width', '18');
-        svg.setAttribute('height', '18');
-        svg.setAttribute('viewBox', '0 0 24 24');
-        svg.setAttribute('fill', 'none');
-        svg.setAttribute('stroke', 'currentColor');
-        svg.setAttribute('stroke-width', '1.8');
-        svg.setAttribute('stroke-linecap', 'round');
-        svg.setAttribute('stroke-linejoin', 'round');
-        svg.setAttribute('aria-hidden', 'true');
-        svg.innerHTML = cfg.icon;
-
-        const textWrap = document.createElement('div');
-        const msgSpan = document.createElement('span');
-        msgSpan.textContent = message;
-        textWrap.appendChild(msgSpan);
-
-        const dismissBtn = document.createElement('button');
-        dismissBtn.type = 'button';
-        dismissBtn.className = 'toast-dismiss';
-        dismissBtn.setAttribute('aria-label', 'Dismiss notice');
-        dismissBtn.textContent = 'Dismiss';
-        dismissBtn.addEventListener('click', () => banner.remove());
-
-        banner.appendChild(svg);
-        banner.appendChild(textWrap);
-        banner.appendChild(dismissBtn);
-
-        container.innerHTML = '';
-        container.appendChild(banner);
-        banner.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-
-        window.setTimeout(() => {
-            if (banner.parentNode) banner.remove();
-        }, 6500);
-    },
+    toast: showToast,
 };
 
 document.addEventListener('DOMContentLoaded', async () => {
     initFarmLocators();
+    initCropCatalog();
+    initHistoryCompare();
+    initAnalysisWizard();
+    initDeviceSimulator();
+    initSettingsPage();
+    initReportPage();
+    initAuthForms();
 
     // App Sidebar Mobile Drawer with focus management & Escape close
     const sidebar = document.getElementById('appSidebar');
@@ -129,7 +112,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
     });
 
-    // Dashboard Real Soil pH Trend Chart (Chart.js, lazy-loaded only on chart pages)
+    // Dashboard Real Soil pH Trend Chart (tree-shaken Chart.js, lazy-loaded only on chart pages)
     const dashboardPhCanvas = document.getElementById('dashboardPhChart');
     const trendRangeSelect = document.getElementById('trendRangeSelect');
     const trendDeltaLabel = document.getElementById('dashboardTrendDelta');
@@ -178,7 +161,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                             legend: { display: false },
                             tooltip: {
                                 callbacks: {
-                                    label: (ctx) => ctx.parsed.y !== null ? `Soil pH: ${ctx.parsed.y.toFixed(2)}` : 'Soil pH: N/A',
+                                    label: (ctx) => (ctx.parsed.y !== null ? `Soil pH: ${ctx.parsed.y.toFixed(2)}` : 'Soil pH: N/A'),
                                 },
                             },
                         },
@@ -217,11 +200,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     // Initialize Chart.js 4-Sensor Trend Lines on Sample History page (lazy-loaded)
-    // Left Y-axis: Soil pH & EC (mS/cm); Right Y-axis: Moisture (%) & Temperature (°C)
+    // Left Y-axis: Soil pH & EC (mS/cm); Right Y-axis: Calibrated Moisture (%) & Temperature (°C)
     const sensorCanvas = document.getElementById('sensorTrendChart');
     if (sensorCanvas && sensorCanvas.dataset.trend) {
         try {
-            const trend = JSON.parse(sensorCanvas.dataset.trend);
+            const rawTrend = JSON.parse(sensorCanvas.dataset.trend);
+            const trend = sanitizeMoistureTrendSeries(rawTrend);
             if (Array.isArray(trend.labels) && trend.labels.length > 0 && trend.has_data) {
                 const Chart = await loadChartConstructor();
                 new Chart(sensorCanvas, {

@@ -12,6 +12,7 @@ return [
         'timeout_seconds' => (int) env('ML_SERVICE_TIMEOUT', 5),
         'retry_times' => (int) env('ML_SERVICE_RETRIES', 1),
         'low_confidence_threshold' => (float) env('ML_LOW_CONFIDENCE_THRESHOLD', 0.55),
+        'circuit_breaker_seconds' => (int) env('ML_CIRCUIT_BREAKER_SECONDS', 60),
     ],
 
     /*
@@ -116,8 +117,12 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | Crop Nutrient Demand Targets (kg/ha) — All 16 Seeded SoilSense Crops + Default
+    | Crop Nutrient Demand Targets (kg/ha) — All 40 Seeded SoilSense Crops + Default
     |--------------------------------------------------------------------------
+    | Derived from FAO Fertilizer & Plant Nutrition Guides, DA-BAR Crop
+    | Compendiums, PhilRice SSNM, PCA, and DOST-PCAARRD baselines.
+    | Nitrogen-fixing legumes (String Beans, Mungbean, Peanut, Soybean) carry
+    | low starter N targets (25-30 kg/ha) with higher P/K demand.
     */
     'crop_targets' => [
         'Tomato' => ['n' => 120.0, 'p' => 80.0, 'k' => 120.0],
@@ -136,6 +141,30 @@ return [
         'Bell Pepper' => ['n' => 110.0, 'p' => 65.0, 'k' => 100.0],
         'Carrot' => ['n' => 80.0, 'p' => 60.0, 'k' => 100.0],
         'Radish' => ['n' => 70.0, 'p' => 45.0, 'k' => 60.0],
+        'Rice' => ['n' => 110.0, 'p' => 40.0, 'k' => 40.0],
+        'Coconut' => ['n' => 70.0, 'p' => 30.0, 'k' => 120.0],
+        'Banana' => ['n' => 150.0, 'p' => 50.0, 'k' => 250.0],
+        'Mango' => ['n' => 80.0, 'p' => 40.0, 'k' => 100.0],
+        'Papaya' => ['n' => 120.0, 'p' => 80.0, 'k' => 150.0],
+        'Pineapple' => ['n' => 150.0, 'p' => 40.0, 'k' => 180.0],
+        'Mungbean' => ['n' => 25.0, 'p' => 50.0, 'k' => 40.0],
+        'Cassava' => ['n' => 80.0, 'p' => 40.0, 'k' => 120.0],
+        'Sweet Potato' => ['n' => 60.0, 'p' => 40.0, 'k' => 100.0],
+        'Taro' => ['n' => 90.0, 'p' => 50.0, 'k' => 110.0],
+        'Peanut' => ['n' => 25.0, 'p' => 60.0, 'k' => 50.0],
+        'Soybean' => ['n' => 30.0, 'p' => 65.0, 'k' => 70.0],
+        'Water Spinach' => ['n' => 90.0, 'p' => 40.0, 'k' => 50.0],
+        'Coffee' => ['n' => 120.0, 'p' => 45.0, 'k' => 130.0],
+        'Cacao' => ['n' => 90.0, 'p' => 40.0, 'k' => 110.0],
+        'Sugarcane' => ['n' => 160.0, 'p' => 65.0, 'k' => 140.0],
+        'Ginger' => ['n' => 100.0, 'p' => 50.0, 'k' => 120.0],
+        'Onion' => ['n' => 100.0, 'p' => 60.0, 'k' => 90.0],
+        'Garlic' => ['n' => 90.0, 'p' => 50.0, 'k' => 80.0],
+        'Moringa' => ['n' => 75.0, 'p' => 40.0, 'k' => 60.0],
+        'Guava' => ['n' => 90.0, 'p' => 45.0, 'k' => 100.0],
+        'Jackfruit' => ['n' => 100.0, 'p' => 50.0, 'k' => 110.0],
+        'Calamansi' => ['n' => 110.0, 'p' => 50.0, 'k' => 110.0],
+        'Watermelon' => ['n' => 90.0, 'p' => 60.0, 'k' => 110.0],
         'default' => ['n' => 100.0, 'p' => 60.0, 'k' => 80.0],
     ],
 

@@ -35,6 +35,7 @@ class SoilAssessmentService
                 'is_ph_valid' => false,
                 'is_temp_valid' => false,
                 'is_moisture_calibrated' => false,
+                'is_moisture_valid' => false,
                 'is_ec_valid' => false,
                 'is_stale' => false,
                 'missing_parameters' => [
@@ -71,12 +72,17 @@ class SoilAssessmentService
 
         // 3. Audit Soil Moisture & Calibration
         $isMoistureCalibrated = $this->cropSuitabilityService->isMoistureCalibrated($reading);
+        $isMoistureValid = false;
         if ($reading->moisture === null) {
             $missingInfo[] = 'Soil moisture sensor reading missing';
         } elseif (!$isMoistureCalibrated) {
             $missingInfo[] = 'Soil moisture is an uncalibrated raw index; volumetric percentage interpretation withheld';
             $qualityNotes[] = 'Moisture sensor requires gravimetric calibration in field soil before volumetric percentage use.';
+        } elseif ($reading->moisture < 0.0 || $reading->moisture > 100.0) {
+            $isMoistureCalibrated = false;
+            $qualityNotes[] = "Soil moisture reading ({$reading->moisture}%) is outside physical limits (0–100%) and marked invalid.";
         } else {
+            $isMoistureValid = true;
             $usableCount++;
         }
 
@@ -110,6 +116,7 @@ class SoilAssessmentService
             'is_ph_valid' => $isPhValid,
             'is_temp_valid' => $isTempValid,
             'is_moisture_calibrated' => $isMoistureCalibrated,
+            'is_moisture_valid' => $isMoistureValid,
             'is_ec_valid' => $isEcValid,
             'is_stale' => $isStale,
             'missing_parameters' => $missingInfo,
@@ -145,9 +152,12 @@ class SoilAssessmentService
                 ? "Measured soil pH of {$reading->ph} provides a preliminary baseline comparison with documented crop ranges. "
                 : 'Soil pH was not measured. ';
 
-            $moistureText = $audit['is_moisture_calibrated']
-                ? 'Calibrated volumetric moisture data is available. '
-                : 'Moisture remains an uncalibrated analog index; percentage interpretation is withheld. ';
+            $moistureText = match (true) {
+                $audit['is_moisture_valid'] => 'Calibrated volumetric moisture data is available. ',
+                $reading && $reading->moisture !== null && $this->cropSuitabilityService->isMoistureCalibrated($reading)
+                    => 'Soil moisture reading is outside valid volumetric bounds (0–100%) and excluded from suitability scoring. ',
+                default => 'Moisture remains an uncalibrated analog index; percentage interpretation is withheld. ',
+            };
 
             $ecText = ($reading && $reading->ec !== null)
                 ? "Electrical conductivity is {$reading->ec} {$reading->ec_unit} (measures soluble salts/salinity hazard, not total nutrient abundance). "
@@ -183,39 +193,73 @@ class SoilAssessmentService
             // Evaluate all crops using the dedicated recommendation engine
             $cropEvaluations = $this->cropSuitabilityService->evaluateAllCrops($crops, $reading, $audit);
 
+            $now = Carbon::now();
+            $cropsById = $crops->keyBy('id');
+            $rows = [];
+
             foreach ($cropEvaluations as $eval) {
-                AssessmentCropEvaluation::updateOrCreate(
+                $rows[] = [
+                    'soil_assessment_id' => $assessment->id,
+                    'crop_profile_id' => $eval['crop_id'],
+                    'suitability_tier' => $eval['suitability_tier'],
+                    'tone' => $eval['tone'],
+                    'match_score' => $eval['match_score'],
+                    'supporting_factors' => implode('; ', $eval['supporting_factors']) ?: 'No positive supporting factors identified',
+                    'limiting_factors' => implode('; ', $eval['limiting_factors']) ?: 'None documented',
+                    'ph_status' => $eval['ph_status'],
+                    'moisture_status' => $eval['moisture_status'],
+                    'temperature_status' => $eval['temperature_status'],
+                    'ec_status' => $eval['ec_status'],
+                    'recommendation_notes' => json_encode([
+                        'confidence_score' => $eval['confidence_score'],
+                        'confidence_label' => $eval['confidence_label'],
+                        'parameters_evaluated' => $eval['parameters_evaluated'],
+                        'missing_measurements' => $eval['missing_measurements'],
+                        'recommended_follow_up_tests' => $eval['recommended_follow_up_tests'],
+                        'source_citation' => $eval['source_citation'],
+                        'scoring_explanation' => $eval['scoring_explanation'],
+                    ]),
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ];
+            }
+
+            if ($rows !== []) {
+                AssessmentCropEvaluation::upsert(
+                    $rows,
+                    ['soil_assessment_id', 'crop_profile_id'],
                     [
-                        'soil_assessment_id' => $assessment->id,
-                        'crop_profile_id' => $eval['crop_id'],
-                    ],
-                    [
-                        'suitability_tier' => $eval['suitability_tier'],
-                        'tone' => $eval['tone'],
-                        'match_score' => $eval['match_score'],
-                        'supporting_factors' => implode('; ', $eval['supporting_factors']) ?: 'No positive supporting factors identified',
-                        'limiting_factors' => implode('; ', $eval['limiting_factors']) ?: 'None documented',
-                        'ph_status' => $eval['ph_status'],
-                        'moisture_status' => $eval['moisture_status'],
-                        'temperature_status' => $eval['temperature_status'],
-                        'ec_status' => $eval['ec_status'],
-                        'recommendation_notes' => json_encode([
-                            'confidence_score' => $eval['confidence_score'],
-                            'confidence_label' => $eval['confidence_label'],
-                            'parameters_evaluated' => $eval['parameters_evaluated'],
-                            'missing_measurements' => $eval['missing_measurements'],
-                            'recommended_follow_up_tests' => $eval['recommended_follow_up_tests'],
-                            'source_citation' => $eval['source_citation'],
-                            'scoring_explanation' => $eval['scoring_explanation'],
-                        ], JSON_PRETTY_PRINT),
+                        'suitability_tier',
+                        'tone',
+                        'match_score',
+                        'supporting_factors',
+                        'limiting_factors',
+                        'ph_status',
+                        'moisture_status',
+                        'temperature_status',
+                        'ec_status',
+                        'recommendation_notes',
+                        'updated_at',
                     ]
                 );
             }
 
+            // Hydrate relation directly from ranked rows and preloaded crops (zero extra SQL queries)
+            $hydratedEvaluations = new \Illuminate\Database\Eloquent\Collection();
+            foreach ($rows as $row) {
+                $evalModel = (new AssessmentCropEvaluation())->forceFill($row);
+                $evalModel->exists = true;
+                if ($cropModel = $cropsById->get($row['crop_profile_id'])) {
+                    $evalModel->setRelation('crop', $cropModel);
+                }
+                $hydratedEvaluations->push($evalModel);
+            }
+
             // Sync sample status
             $sample->update(['assessment_status' => $status]);
+            $assessment->setRelation('cropEvaluations', $hydratedEvaluations);
 
-            return $assessment->load('cropEvaluations.crop.requirements');
+            return $assessment;
         });
     }
 }

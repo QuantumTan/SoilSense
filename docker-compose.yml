@@ -1,0 +1,68 @@
+services:
+  ml-service:
+    build:
+      context: ./ml-service
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      ENVIRONMENT: ${APP_ENV:-production}
+      ML_API_KEY: ${ML_SERVICE_API_KEY:?Set ML_SERVICE_API_KEY in .env before starting Docker Compose}
+      LOW_CONFIDENCE_THRESHOLD: ${ML_LOW_CONFIDENCE_THRESHOLD:-0.55}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
+      MODEL_PATH: models/model.joblib
+      METADATA_PATH: models/metadata.json
+      CROP_MODEL_PATH: models/crop_model.joblib
+      CROP_METADATA_PATH: models/crop_metadata.json
+    ports:
+      - "127.0.0.1:8001:8001"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      ml-service:
+        condition: service_healthy
+    environment:
+      APP_NAME: ${APP_NAME:-SoilSense}
+      APP_ENV: ${APP_ENV:-production}
+      APP_KEY: ${APP_KEY:?Set APP_KEY in .env before starting Docker Compose}
+      APP_DEBUG: ${APP_DEBUG:-false}
+      APP_URL: ${APP_URL:-http://localhost:8000}
+      DB_CONNECTION: ${DB_CONNECTION:-sqlite}
+      DB_DATABASE: ${DB_DOCKER_SQLITE_PATH:-/var/www/html/storage/database/database.sqlite}
+      DB_BUSY_TIMEOUT: ${DB_BUSY_TIMEOUT:-10000}
+      DB_JOURNAL_MODE: ${DB_JOURNAL_MODE:-WAL}
+      DB_TRANSACTION_MODE: ${DB_TRANSACTION_MODE:-IMMEDIATE}
+      SESSION_DRIVER: ${SESSION_DRIVER:-file}
+      CACHE_STORE: ${CACHE_STORE:-file}
+      QUEUE_CONNECTION: ${QUEUE_CONNECTION:-database}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:8000,http://127.0.0.1:8000}
+      ML_SERVICE_URL: http://ml-service:8001
+      ML_SERVICE_API_KEY: ${ML_SERVICE_API_KEY:?Set ML_SERVICE_API_KEY in .env before starting Docker Compose}
+      ML_SERVICE_TIMEOUT: ${ML_SERVICE_TIMEOUT:-5}
+      ML_SERVICE_RETRIES: ${ML_SERVICE_RETRIES:-1}
+      ML_LOW_CONFIDENCE_THRESHOLD: ${ML_LOW_CONFIDENCE_THRESHOLD:-0.55}
+      ML_CIRCUIT_BREAKER_SECONDS: ${ML_CIRCUIT_BREAKER_SECONDS:-60}
+      OPEN_METEO_URL: ${OPEN_METEO_URL:-https://api.open-meteo.com/v1/forecast}
+      OPEN_METEO_ARCHIVE_URL: ${OPEN_METEO_ARCHIVE_URL:-https://archive-api.open-meteo.com/v1/archive}
+      OPEN_METEO_GEOCODING_URL: ${OPEN_METEO_GEOCODING_URL:-https://geocoding-api.open-meteo.com/v1/search}
+      NOMINATIM_REVERSE_URL: ${NOMINATIM_REVERSE_URL:-https://nominatim.openstreetmap.org/reverse}
+      NOMINATIM_USER_AGENT: ${NOMINATIM_USER_AGENT:-SoilSense-IoT-Research/1.0 (contact@example.edu.ph)}
+      SEASONAL_CLIMATE_COOLDOWN_SECONDS: ${SEASONAL_CLIMATE_COOLDOWN_SECONDS:-60}
+      DEFAULT_FIELD_LATITUDE: ${DEFAULT_FIELD_LATITUDE:-14.1699}
+      DEFAULT_FIELD_LONGITUDE: ${DEFAULT_FIELD_LONGITUDE:-121.2441}
+    ports:
+      - "8000:8000"
+    volumes:
+      - soilsense_storage:/var/www/html/storage
+
+volumes:
+  soilsense_storage:

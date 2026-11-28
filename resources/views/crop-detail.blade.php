@@ -137,7 +137,7 @@
                     <small>Requirement (% VWC)</small>
                     <b>{{ $req?->min_moisture ? $req->min_moisture . '–' . $req->max_moisture . '%' : 'Calibrated value needed' }}</b>
                 </div>
-                <x-badge :tone="$crop['eval']?->moisture_status === 'uncalibrated' ? 'amber' : (($crop['eval']?->moisture_status === 'optimal' || $crop['eval']?->moisture_status === 'tolerable') ? 'green' : 'gray')">
+                <x-badge :tone="in_array($crop['eval']?->moisture_status, ['uncalibrated', 'limiting'], true) ? 'amber' : (($crop['eval']?->moisture_status === 'optimal' || $crop['eval']?->moisture_status === 'tolerable') ? 'green' : 'gray')">
                     {{ ucfirst($crop['eval']?->moisture_status ?? 'Unknown') }}
                 </x-badge>
             </div>

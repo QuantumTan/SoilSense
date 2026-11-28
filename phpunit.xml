@@ -32,5 +32,14 @@
         <env name="PULSE_ENABLED" value="false"/>
         <env name="TELESCOPE_ENABLED" value="false"/>
         <env name="NIGHTWATCH_ENABLED" value="false"/>
+        <env name="ML_SERVICE_URL" value="http://ml.soilsense.test"/>
+        <env name="ML_SERVICE_API_KEY" value=""/>
+        <env name="OPEN_METEO_URL" value="https://api.open-meteo.test/v1/forecast"/>
+        <env name="OPEN_METEO_ARCHIVE_URL" value="https://archive-api.open-meteo.test/v1/archive"/>
+        <env name="OPEN_METEO_GEOCODING_URL" value="https://geocoding-api.open-meteo.test/v1/search"/>
+        <env name="NOMINATIM_REVERSE_URL" value="https://nominatim.openstreetmap.test/reverse"/>
+        <env name="DEMO_ESP32_01_TOKEN" value="phpunit-esp32-device-token-01"/>
+        <env name="DEMO_ESP32_02_TOKEN" value="phpunit-esp32-device-token-02"/>
+        <env name="SEED_DEMO_PASSWORD" value="phpunit-operator-pass-123"/>
     </php>
 </phpunit>

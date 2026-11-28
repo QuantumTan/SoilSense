@@ -2,15 +2,20 @@
 
 namespace App\Services;
 
+use App\Models\AssessmentCropEvaluation;
 use App\Models\CropProfile;
 use App\Models\CropRecommendation;
 use App\Models\FertilizerRecommendation;
 use App\Models\SensorReading;
 use App\Models\SoilSample;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
 
 class PostFertilizerCropSimulator
 {
+    private const CACHE_TTL_SECONDS = 3600;
+
     private const TIER_RANK = [
         CropSuitabilityService::TIER_STRONG_MATCH => 3,
         CropSuitabilityService::TIER_POTENTIAL_MATCH => 2,
@@ -25,17 +30,20 @@ class PostFertilizerCropSimulator
 
     /**
      * Estimate post-treatment soil pH and root-zone salinity EC shifts after applying the
-     * recommended fertilizer, then re-evaluate crop suitability and ML climate predictions
+     * recommended fertilizer, then re-evaluate crop suitability and optional cached/live ML climate predictions
      * without altering stored sensor telemetry or claiming unmeasured N-P-K levels.
      *
      * @param Collection<int, CropProfile>|null $allCrops
+     * @param Collection<int, AssessmentCropEvaluation>|null $beforeEvaluationModels
      */
     public function simulate(
         SoilSample $sample,
         ?SensorReading $reading,
         ?FertilizerRecommendation $fertilizer,
         ?CropRecommendation $cropRecommendation = null,
-        ?Collection $allCrops = null
+        ?Collection $allCrops = null,
+        ?Collection $beforeEvaluationModels = null,
+        bool $allowLiveMlCall = false
     ): ?array {
         if ($reading === null || $fertilizer === null) {
             return null;
@@ -50,10 +58,24 @@ class PostFertilizerCropSimulator
             return null;
         }
 
+        $canUseSimulationCache = $reading->id !== null && $fertilizer->id !== null;
+        $simCacheKey = $canUseSimulationCache
+            ? $this->buildSimulationCacheKey($reading, $fertilizer, $cropRecommendation, $allCrops->count())
+            : null;
+
+        if ($simCacheKey !== null) {
+            $cached = Cache::get($simCacheKey);
+            if (is_array($cached) && (!$allowLiveMlCall || !($cached['projected_ml_stale'] ?? false))) {
+                return $cached;
+            }
+        }
+
         $product = (string) $fertilizer->predicted_fertilizer;
         $dose = max(0.0, (float) ($fertilizer->dose_kg_ha ?? 0.0));
         $splitSchedule = is_array($fertilizer->split_schedule) ? $fertilizer->split_schedule : [];
-        $firstAppDose = isset($splitSchedule[0]['dose_kg_ha']) ? (float) $splitSchedule[0]['dose_kg_ha'] : $dose;
+        $firstAppDose = isset($splitSchedule[0]['dose_kg_ha'])
+            ? max(0.0, (float) $splitSchedule[0]['dose_kg_ha'])
+            : $dose;
 
         [$phDelta, $ecDelta, $mechanismNote] = $this->estimateChemistryShift(
             $product,
@@ -74,8 +96,7 @@ class PostFertilizerCropSimulator
         $projectedReading->ph = $projectedPh;
         $projectedReading->ec = $projectedEc;
 
-        $beforeEvaluations = collect($this->cropSuitabilityService->evaluateAllCrops($allCrops, $reading))
-            ->keyBy('crop_id');
+        $beforeEvaluations = $this->resolveBeforeEvaluations($sample, $reading, $allCrops, $beforeEvaluationModels);
         $afterEvaluations = collect($this->cropSuitabilityService->evaluateAllCrops($allCrops, $projectedReading));
         $cropsById = $allCrops->keyBy('id');
 
@@ -140,18 +161,37 @@ class PostFertilizerCropSimulator
 
         usort($unlocked, fn ($a, $b) => $b['score_gain'] <=> $a['score_gain']);
 
-        // Optionally inspect shifted ML crop ranking using persisted climate context (no external HTTP wait when fallback)
         $projectedMl = null;
+        $projectedMlStale = false;
         $climateContext = is_array($cropRecommendation?->climate_context) ? $cropRecommendation->climate_context : null;
+
         if ($climateContext !== null && $projectedPh !== null && $this->cropSuitabilityService->isMoistureCalibrated($projectedReading)) {
-            try {
-                $projectedMl = $this->cropPredictionService->predict($projectedReading, $climateContext, $sample);
-            } catch (\Throwable $e) {
-                $projectedMl = null;
+            $mlCacheKey = $this->buildProjectedMlCacheKey($projectedPh, $climateContext);
+            $cachedMl = Cache::get($mlCacheKey);
+
+            if (is_array($cachedMl)) {
+                $projectedMl = $cachedMl;
+            } elseif ($allowLiveMlCall) {
+                try {
+                    $assessment = $sample->relationLoaded('latestAssessment') ? $sample->latestAssessment : null;
+                    $projectedMl = $this->cropPredictionService->predict($projectedReading, $climateContext, $sample, $assessment);
+                    Cache::put($mlCacheKey, $projectedMl, self::CACHE_TTL_SECONDS);
+                } catch (\Throwable $e) {
+                    Log::warning('Post-fertilizer projected ML crop inference failed', [
+                        'sample_id' => $sample->id,
+                        'reading_id' => $reading->id,
+                        'exception' => $e::class,
+                        'message' => $e->getMessage(),
+                    ]);
+                    $projectedMl = null;
+                }
+            } else {
+                // Skip synchronous live /predict-crop HTTP call during GET report reads
+                $projectedMlStale = true;
             }
         }
 
-        return [
+        $result = [
             'fertilizer' => $product,
             'dose_kg_ha' => $dose,
             'first_application_kg_ha' => round($firstAppDose, 1),
@@ -166,7 +206,80 @@ class PostFertilizerCropSimulator
             'top_post_treatment_crops' => array_slice($topPostTreatment, 0, 4),
             'salinity_warnings' => array_slice($salinityWarnings, 0, 4),
             'projected_ml' => $projectedMl,
+            'projected_ml_stale' => $projectedMlStale,
         ];
+
+        if ($simCacheKey !== null) {
+            Cache::put($simCacheKey, $result, self::CACHE_TTL_SECONDS);
+        }
+
+        return $result;
+    }
+
+    /**
+     * Reuse already-persisted assessment evaluations when provided or eager-loaded on the sample
+     * to avoid re-evaluating all 40 crops twice on report reads.
+     *
+     * @param Collection<int, CropProfile> $allCrops
+     * @param Collection<int, AssessmentCropEvaluation>|null $beforeEvaluationModels
+     * @return Collection<int, array<string, mixed>>
+     */
+    protected function resolveBeforeEvaluations(
+        SoilSample $sample,
+        SensorReading $reading,
+        Collection $allCrops,
+        ?Collection $beforeEvaluationModels
+    ): Collection {
+        $models = $beforeEvaluationModels;
+        if (($models === null || $models->isEmpty()) && $sample->relationLoaded('latestAssessment')) {
+            $assessment = $sample->latestAssessment;
+            if ($assessment !== null && $assessment->relationLoaded('cropEvaluations')) {
+                $models = $assessment->cropEvaluations;
+            }
+        }
+
+        if ($models !== null && $models->isNotEmpty() && $models->count() >= $allCrops->count()) {
+            return $models->mapWithKeys(fn ($eval) => [
+                $eval->crop_profile_id => [
+                    'crop_id' => $eval->crop_profile_id,
+                    'suitability_tier' => $eval->suitability_tier,
+                    'match_score' => $eval->match_score,
+                    'ec_status' => $eval->ec_status,
+                ],
+            ]);
+        }
+
+        return collect($this->cropSuitabilityService->evaluateAllCrops($allCrops, $reading))
+            ->keyBy('crop_id');
+    }
+
+    protected function buildSimulationCacheKey(
+        SensorReading $reading,
+        FertilizerRecommendation $fertilizer,
+        ?CropRecommendation $cropRecommendation,
+        int $cropCount
+    ): string {
+        return sprintf(
+            'sim:post_fert:r%d:u%d:f%d:c%d:n%d',
+            $reading->id,
+            $reading->updated_at?->getTimestamp() ?? 0,
+            $fertilizer->id,
+            $cropRecommendation?->id ?? 0,
+            $cropCount
+        );
+    }
+
+    /**
+     * @param array<string, mixed> $climateContext
+     */
+    protected function buildProjectedMlCacheKey(float $projectedPh, array $climateContext): string
+    {
+        return 'sim:projected_ml:' . sha1((string) json_encode([
+            round($projectedPh, 2),
+            round((float) ($climateContext['mean_air_temp_c'] ?? 27.0), 2),
+            round((float) ($climateContext['mean_humidity_pct'] ?? 80.0), 2),
+            round((float) ($climateContext['seasonal_rainfall_mm'] ?? 120.0), 2),
+        ]));
     }
 
     /**
@@ -181,6 +294,14 @@ class PostFertilizerCropSimulator
         float $firstAppDoseKgHa,
         ?string $soilType
     ): array {
+        if ($firstAppDoseKgHa <= 0.0) {
+            return [
+                0.0,
+                0.0,
+                "Zero initial {$product} application dose; no short-term soil pH or root-zone EC shift is projected.",
+            ];
+        }
+
         $bufferScale = match (strtolower((string) $soilType)) {
             'sandy' => 1.2,
             'clay' => 0.8,
@@ -189,7 +310,12 @@ class PostFertilizerCropSimulator
         $doseRatio = min(1.5, max(0.25, $firstAppDoseKgHa / 120.0));
 
         if ($product === 'Compost') {
-            $phShift = ($ph !== null && $ph < 6.0) ? round(min(0.8, 0.55 * $bufferScale), 2) : 0.15;
+            $phShift = match (true) {
+                $ph === null => 0.0,
+                $ph < 6.0 => round(min(0.8, 0.55 * $bufferScale), 2),
+                $ph < 6.8 => round(min(0.15, 6.8 - $ph), 2),
+                default => 0.0,
+            };
             $ecShift = $ec !== null ? round(0.08 * $doseRatio, 2) : 0.0;
             return [
                 $phShift,
@@ -199,7 +325,11 @@ class PostFertilizerCropSimulator
         }
 
         if ($product === 'Zinc Sulphate') {
-            $phShift = ($ph !== null && $ph > 7.3) ? round(-0.45 * $bufferScale, 2) : -0.15;
+            $phShift = match (true) {
+                $ph === null => 0.0,
+                $ph > 7.3 => round(-0.45 * $bufferScale, 2),
+                default => -0.15,
+            };
             $ecShift = $ec !== null ? round(0.18 * $doseRatio, 2) : 0.0;
             return [
                 $phShift,

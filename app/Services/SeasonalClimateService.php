@@ -4,9 +4,12 @@ namespace App\Services;
 
 use App\Models\SoilSample;
 use App\Services\Concerns\ResolvesFieldCoordinates;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 
 class SeasonalClimateService
 {
@@ -18,6 +21,38 @@ class SeasonalClimateService
      * Caches valid payloads for 24h and uses a short circuit breaker + Laguna climatology fallback offline.
      */
     public function fetchSeasonalContext(
+        ?SoilSample $sample = null,
+        ?float $latitude = null,
+        ?float $longitude = null,
+        ?Carbon $referenceDate = null
+    ): array {
+        $spec = $this->prepareClimateRequest($sample, $latitude, $longitude, $referenceDate);
+        if ($spec['hit']) {
+            return $spec['context'];
+        }
+
+        $timeoutSeconds = (int) $spec['timeout_seconds'];
+
+        try {
+            $response = Http::acceptJson()
+                ->connectTimeout(min(2, $timeoutSeconds))
+                ->timeout($timeoutSeconds)
+                ->get($spec['url'], $spec['query']);
+
+            return $this->finalizeClimateResponse($response, $spec, $sample);
+        } catch (ConnectionException $e) {
+            return $this->finalizeClimateResponse(null, $spec, $sample, $e);
+        } catch (\Throwable $e) {
+            return $this->finalizeClimateResponse(null, $spec, $sample, $e);
+        }
+    }
+
+    /**
+     * Check cache and circuit breaker, and prepare Open-Meteo Archive request parameters for Http::pool().
+     *
+     * @return array<string, mixed>
+     */
+    public function prepareClimateRequest(
         ?SoilSample $sample = null,
         ?float $latitude = null,
         ?float $longitude = null,
@@ -49,38 +84,111 @@ class SeasonalClimateService
         $cached = Cache::get($cacheKey);
         if (is_array($cached) && isset($cached['mean_air_temp_c'])) {
             $cached['cached'] = true;
-            return $cached;
+            $cached['coordinate_source'] = $coordSource;
+            $cached['latitude'] = $resolvedLat;
+            $cached['longitude'] = $resolvedLon;
+            $cached['location_label'] = $locationLabel;
+            $cached['window_days'] = $windowDays;
+            $cached['window_label'] = $windowLabel;
+
+            return [
+                'hit' => true,
+                'context' => $cached,
+            ];
         }
 
         if ($cooldownSeconds > 0 && Cache::get($downKey)) {
-            return $this->buildFallbackClimatology(
-                $resolvedLat,
-                $resolvedLon,
-                $coordSource,
-                $locationLabel,
-                $month,
-                $windowLabel,
-                $config,
-                'Open-Meteo seasonal climate service is temporarily cooling down after a prior failure; using Philippine regional monthly climatology.'
-            );
+            return [
+                'hit' => true,
+                'context' => $this->buildFallbackClimatology(
+                    $resolvedLat,
+                    $resolvedLon,
+                    $coordSource,
+                    $locationLabel,
+                    $month,
+                    $windowLabel,
+                    $config,
+                    'Open-Meteo seasonal climate service is temporarily cooling down after a prior failure; using Philippine regional monthly climatology.'
+                ),
+            ];
         }
 
-        try {
-            $response = Http::acceptJson()
-                ->connectTimeout(min(2, $timeoutSeconds))
-                ->timeout($timeoutSeconds)
-                ->get($archiveUrl, [
-                    'latitude' => $resolvedLat,
-                    'longitude' => $resolvedLon,
-                    'start_date' => $startDate->format('Y-m-d'),
-                    'end_date' => $endDate->format('Y-m-d'),
-                    'daily' => 'temperature_2m_mean,relative_humidity_2m_mean,precipitation_sum',
-                    'timezone' => 'auto',
+        return [
+            'hit' => false,
+            'url' => $archiveUrl,
+            'timeout_seconds' => $timeoutSeconds,
+            'query' => [
+                'latitude' => $resolvedLat,
+                'longitude' => $resolvedLon,
+                'start_date' => $startDate->format('Y-m-d'),
+                'end_date' => $endDate->format('Y-m-d'),
+                'daily' => 'temperature_2m_mean,relative_humidity_2m_mean,precipitation_sum',
+                'timezone' => 'auto',
+            ],
+            'meta' => [
+                'cache_key' => $cacheKey,
+                'down_key' => $downKey,
+                'ttl_seconds' => $ttlSeconds,
+                'cooldown_seconds' => $cooldownSeconds,
+                'window_days' => $windowDays,
+                'window_label' => $windowLabel,
+                'month' => $month,
+                'resolved_lat' => $resolvedLat,
+                'resolved_lon' => $resolvedLon,
+                'coord_source' => $coordSource,
+                'location_label' => $locationLabel,
+                'config' => $config,
+                'url' => $archiveUrl,
+            ],
+        ];
+    }
+
+    /**
+     * Finalize Open-Meteo Archive Response (or failure) produced by fetchSeasonalContext() or Http::pool().
+     *
+     * @param array<string, mixed> $spec
+     */
+    public function finalizeClimateResponse(
+        ?Response $response,
+        array $spec,
+        ?SoilSample $sample = null,
+        ?\Throwable $exception = null
+    ): array {
+        $meta = $spec['meta'];
+        $resolvedLat = (float) $meta['resolved_lat'];
+        $resolvedLon = (float) $meta['resolved_lon'];
+        $coordSource = (string) $meta['coord_source'];
+        $locationLabel = (string) $meta['location_label'];
+        $month = (int) $meta['month'];
+        $windowDays = (int) $meta['window_days'];
+        $windowLabel = (string) $meta['window_label'];
+        $ttlSeconds = (int) $meta['ttl_seconds'];
+        $cooldownSeconds = (int) $meta['cooldown_seconds'];
+        $downKey = (string) $meta['down_key'];
+        $config = (array) $meta['config'];
+        $url = (string) $meta['url'];
+
+        if ($exception !== null) {
+            if ($exception instanceof ConnectionException) {
+                Log::warning('Seasonal climate archive connection failed', [
+                    'sample_id' => $sample?->id,
+                    'endpoint' => $url,
+                    'exception' => $exception::class,
+                    'message' => $exception->getMessage(),
                 ]);
-        } catch (\Throwable $e) {
+            } else {
+                Log::error('Seasonal climate archive request threw unexpected exception', [
+                    'sample_id' => $sample?->id,
+                    'endpoint' => $url,
+                    'exception' => $exception::class,
+                    'message' => $exception->getMessage(),
+                ]);
+            }
+
             if ($cooldownSeconds > 0) {
                 Cache::put($downKey, true, $cooldownSeconds);
             }
+
             return $this->buildFallbackClimatology(
                 $resolvedLat,
                 $resolvedLon,
@@ -93,10 +201,18 @@ class SeasonalClimateService
             );
         }
 
-        if (!$response->successful()) {
-            if ($cooldownSeconds > 0) {
+        if ($response === null || !$response->successful()) {
+            $status = $response?->status() ?? 0;
+            Log::warning('Seasonal climate archive returned unsuccessful HTTP status', [
+                'sample_id' => $sample?->id,
+                'endpoint' => $url,
+                'status' => $status,
+            ]);
+
+            if ($cooldownSeconds > 0 && ($status >= 500 || $status === 429 || $status === 0)) {
                 Cache::put($downKey, true, $cooldownSeconds);
             }
+
             return $this->buildFallbackClimatology(
                 $resolvedLat,
                 $resolvedLon,
@@ -105,15 +221,21 @@ class SeasonalClimateService
                 $month,
                 $windowLabel,
                 $config,
-                sprintf('Open-Meteo Archive returned HTTP %d; using regional monthly climatology fallback.', $response->status())
+                sprintf('Open-Meteo Archive returned HTTP %d; using regional monthly climatology fallback.', $status)
             );
         }
 
         $parsed = $this->parseDailySeries($response->json());
         if ($parsed === null) {
+            Log::warning('Seasonal climate archive payload was incomplete or malformed', [
+                'sample_id' => $sample?->id,
+                'endpoint' => $url,
+            ]);
+
             if ($cooldownSeconds > 0) {
                 Cache::put($downKey, true, $cooldownSeconds);
             }
+
             return $this->buildFallbackClimatology(
                 $resolvedLat,
                 $resolvedLon,
@@ -144,7 +266,15 @@ class SeasonalClimateService
         ];
 
         if ($ttlSeconds > 0) {
-            Cache::put($cacheKey, $context, $ttlSeconds);
+            $cacheable = $context;
+            unset(
+                $cacheable['coordinate_source'],
+                $cacheable['latitude'],
+                $cacheable['longitude'],
+                $cacheable['location_label'],
+                $cacheable['window_label']
+            );
+            Cache::put((string) $meta['cache_key'], $cacheable, $ttlSeconds);
         }
 
         return $context;

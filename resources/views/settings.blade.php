@@ -94,7 +94,7 @@
                         <small id="displayUserRole">{{ $user->role }}</small>
                         <small>{{ $user->organization }} · {{ $user->region }}</small>
                     </div>
-                    <button type="button" class="btn btn-secondary" onclick="document.getElementById('avatarFileInput').click()">
+                    <button type="button" class="btn btn-secondary" id="changeAvatarBtn">
                         <x-icon name="camera" :size="15" />
                         <span>Change photo</span>
                     </button>
@@ -153,12 +153,12 @@
 
                         <label>
                             <span>Contact Phone</span>
-                            <input type="tel" name="phone" value="{{ old('phone', $user->phone ?? '+63 917 123 4567') }}" placeholder="+63 9XX XXX XXXX">
+                            <input type="tel" name="phone" value="{{ old('phone', $user->phone ?? '') }}" placeholder="+63 9XX XXX XXXX">
                         </label>
 
                         <label class="full">
-                            <span>Profile Image URL (Optional external avatar)</span>
-                            <input type="url" name="avatar_url" id="inputAvatarUrl" value="{{ old('avatar_url', $user->avatar_url) }}" placeholder="https://images.unsplash.com/... or uploaded photo">
+                            <span>Profile Image Path or URL (Optional)</span>
+                            <input type="text" name="avatar_url" id="inputAvatarUrl" value="{{ old('avatar_url', $user->avatar_url) }}" placeholder="/storage/avatars/... or https://...">
                         </label>
                     </div>
 
@@ -210,7 +210,12 @@
             <section class="card settings-form tab-panel" id="panel-units" role="tabpanel" aria-labelledby="tab-units" @if($currentTab !== 'units') hidden @endif>
                 <span class="section-kicker">Sensor telemetry</span>
                 <h2>Measurement units &amp; precision</h2>
-                <p>Configure how raw sensor readings are formatted, converted, and displayed across dashboard metrics and reports.</p>
+                <p>Configure your preferred display units and decimal precision.</p>
+
+                <div class="settings-preview-note" role="note">
+                    <x-icon name="alert" :size="16" />
+                    <span><b>Preview preference:</b> Saved to your user profile for reference. Active dashboard cards, charts, and agronomic assessments always use canonical SI units (°C, % VWC, mS/cm).</span>
+                </div>
 
                 <form action="{{ route('settings.preferences') }}" method="POST">
                     @csrf
@@ -263,7 +268,12 @@
             <section class="card settings-form tab-panel" id="panel-metadata" role="tabpanel" aria-labelledby="tab-metadata" @if($currentTab !== 'metadata') hidden @endif>
                 <span class="section-kicker">Field operations</span>
                 <h2>Sample metadata &amp; logging defaults</h2>
-                <p>Pre-populate sample creation forms and analysis screens to speed up field operations.</p>
+                <p>Store preferred metadata defaults for your field workflow.</p>
+
+                <div class="settings-preview-note" role="note">
+                    <x-icon name="alert" :size="16" />
+                    <span><b>Preview preference:</b> Stored on your profile as reference settings. New tests on Soil Analysis still allow per-sample entry directly.</span>
+                </div>
 
                 <form action="{{ route('settings.preferences') }}" method="POST">
                     @csrf
@@ -315,7 +325,12 @@
             <section class="card settings-form tab-panel" id="panel-crops" role="tabpanel" aria-labelledby="tab-crops" @if($currentTab !== 'crops') hidden @endif>
                 <span class="section-kicker">Agronomic engine</span>
                 <h2>Recommendation engine rules</h2>
-                <p>Adjust suitability classification sensitivity and missing parameter handling criteria.</p>
+                <p>Save preferred threshold sensitivity and missing-data policy notes on your account.</p>
+
+                <div class="settings-preview-note" role="note">
+                    <x-icon name="alert" :size="16" />
+                    <span><b>Preview preference:</b> Saved to your profile for documentation. Live suitability scoring enforces transparent balanced FAO/EcoCrop guardrails across all samples.</span>
+                </div>
 
                 <form action="{{ route('settings.preferences') }}" method="POST">
                     @csrf
@@ -385,7 +400,7 @@
                         <div>
                             <span class="metric-icon tone-blue" style="margin-bottom: 12px;"><x-icon name="sprout" :size="20" /></span>
                             <h3>Crop Agronomic Reference Database</h3>
-                            <p>Export all 16 crop profiles, scientific names, documented pH ranges, moisture tolerances, temperature brackets, and Philippine DA/FAO citations.</p>
+                            <p>Export all 40 seeded crop profiles, scientific names, documented pH ranges, moisture tolerances, temperature brackets, and Philippine DA/FAO citations.</p>
                         </div>
                         <a href="{{ route('settings.export.crops') }}" class="btn btn-secondary btn-block">
                             <x-icon name="download" :size="16" />
@@ -407,7 +422,7 @@
                     </div>
                     <div>
                         <div class="row">
-                            <b style="font-size: 15px;">{{ $device?->display_name ?? 'ESP32 Soil Node 01' }}</b>
+                            <b style="font-size: 15px;">{{ $device?->name ?? 'ESP32 Soil Node 01' }}</b>
                             <x-badge :tone="$deviceTone">{{ ucfirst($deviceStatus) }}</x-badge>
                         </div>
                         <small>UID: {{ $device?->device_uid ?? 'ESP32-01' }} · Auth: Device Token Hash</small>
@@ -438,7 +453,7 @@
                             <span>API Ingestion Endpoint (POST)</span>
                             <div class="inline-endpoint">
                                 <input type="text" id="apiEndpointUrl" value="{{ url('/api/v1/readings') }}" readonly>
-                                <button type="button" class="btn btn-secondary" onclick="copyEndpointUrl()" id="copyUrlBtn">
+                                <button type="button" class="btn btn-secondary" id="copyUrlBtn">
                                     <x-icon name="clipboard" :size="15" />
                                     <span>Copy URL</span>
                                 </button>
@@ -515,103 +530,5 @@
         </div>
     </div>
 
-    @push('scripts')
-    <script>
-        document.addEventListener('DOMContentLoaded', function () {
-            const navButtons = Array.from(document.querySelectorAll('#settingsNav button[data-tab]'));
-            const tabPanels = document.querySelectorAll('.tab-panel');
-
-            function switchTab(tabName) {
-                navButtons.forEach(btn => {
-                    const isActive = btn.getAttribute('data-tab') === tabName;
-                    btn.classList.toggle('active', isActive);
-                    btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
-                });
-
-                tabPanels.forEach(panel => {
-                    panel.hidden = panel.id !== ('panel-' + tabName);
-                });
-
-                const url = new URL(window.location);
-                url.searchParams.set('tab', tabName);
-                window.history.replaceState({}, '', url);
-            }
-
-            navButtons.forEach((btn, idx) => {
-                btn.addEventListener('click', function () {
-                    switchTab(this.getAttribute('data-tab'));
-                });
-                btn.addEventListener('keydown', function (e) {
-                    if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
-                        e.preventDefault();
-                        const next = navButtons[(idx + 1) % navButtons.length];
-                        next.click();
-                        next.focus();
-                    } else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
-                        e.preventDefault();
-                        const prev = navButtons[(idx - 1 + navButtons.length) % navButtons.length];
-                        prev.click();
-                        prev.focus();
-                    }
-                });
-            });
-
-            const avatarFileInput = document.getElementById('avatarFileInput');
-            const avatarPreviewContainer = document.getElementById('avatarPreviewContainer');
-
-            if (avatarFileInput && avatarPreviewContainer) {
-                avatarFileInput.addEventListener('change', function (e) {
-                    const file = e.target.files[0];
-                    if (file) {
-                        const reader = new FileReader();
-                        reader.onload = function (event) {
-                            avatarPreviewContainer.innerHTML = `<img src="${event.target.result}" alt="Preview" class="avatar large avatar-img">`;
-                        };
-                        reader.readAsDataURL(file);
-                    }
-                });
-            }
-
-            const inputName = document.getElementById('inputName');
-            const inputRole = document.getElementById('inputRole');
-            const displayUserName = document.getElementById('displayUserName');
-            const displayUserRole = document.getElementById('displayUserRole');
-
-            if (inputName && displayUserName) {
-                inputName.addEventListener('input', function () {
-                    displayUserName.textContent = this.value || 'User Name';
-                });
-            }
-            if (inputRole && displayUserRole) {
-                inputRole.addEventListener('change', function () {
-                    displayUserRole.textContent = this.value;
-                });
-            }
-        });
-
-        function copyEndpointUrl() {
-            const endpointInput = document.getElementById('apiEndpointUrl');
-            const copyBtn = document.getElementById('copyUrlBtn');
-            if (!endpointInput) return;
-
-            endpointInput.select();
-            endpointInput.setSelectionRange(0, 99999);
-            if (navigator.clipboard && navigator.clipboard.writeText) {
-                navigator.clipboard.writeText(endpointInput.value);
-            } else {
-                document.execCommand('copy');
-            }
-            if (copyBtn) {
-                const label = copyBtn.querySelector('span');
-                if (label) {
-                    label.textContent = 'Copied!';
-                    window.setTimeout(() => { label.textContent = 'Copy URL'; }, 1800);
-                }
-            }
-            if (window.SoilSenseUI) {
-                window.SoilSenseUI.toast('Ingestion endpoint URL copied to clipboard.', 'success');
-            }
-        }
-    </script>
-    @endpush
 @endsection
+

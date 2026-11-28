@@ -16,12 +16,14 @@
     <a href="#main-content" class="skip-link">Skip to main content</a>
     <div class="app-shell">
         @php
+            $authUser = $currentUser ?? auth()->user();
             $navDeviceStatus = $sidebarDevice?->status ?? 'offline';
             $navDeviceOnline = $navDeviceStatus === 'online';
             $navDeviceBadgeTone = $navDeviceOnline ? 'green' : ($navDeviceStatus === 'error' ? 'red' : 'gray');
             $navLastSeen = $sidebarDevice && $sidebarDevice->last_seen_at
                 ? 'Last sync: ' . $sidebarDevice->last_seen_at->diffForHumans()
                 : 'Awaiting telemetry';
+            $logoutAction = \Illuminate\Support\Facades\Route::has('logout') ? route('logout') : url('/logout');
         @endphp
 
         <!-- Sidebar -->
@@ -38,7 +40,7 @@
                 <span class="workspace-icon" aria-hidden="true">UR</span>
                 <span>
                     <b>Research Workspace</b>
-                    <small>University prototype</small>
+                    <small>{{ $authUser?->organization ?? 'SoilSense field lab' }}</small>
                 </span>
             </div>
 
@@ -92,14 +94,27 @@
                 </div>
             </a>
 
-            <a href="{{ route('settings') }}" class="side-profile">
-                <span class="avatar" aria-hidden="true">{{ $currentUser?->initials ?? 'JD' }}</span>
-                <span>
-                    <b>{{ $currentUser?->name ?? 'Juan Dela Cruz' }}</b>
-                    <small>{{ $currentUser?->role ?? 'Agricultural Researcher' }}</small>
-                </span>
-                <x-icon name="chevron" :size="16" />
-            </a>
+            <div class="side-profile-wrap">
+                <a href="{{ route('settings') }}" class="side-profile">
+                    @if(!empty($authUser?->avatar_url))
+                        <img src="{{ $authUser->avatar_url }}" alt="{{ $authUser->name }}" class="avatar avatar-img">
+                    @else
+                        <span class="avatar" aria-hidden="true">{{ $authUser?->initials ?? 'SS' }}</span>
+                    @endif
+                    <span>
+                        <b>{{ $authUser?->name ?? 'SoilSense Operator' }}</b>
+                        <small>{{ $authUser?->role ?? 'Researcher' }}</small>
+                    </span>
+                    <x-icon name="chevron" :size="16" />
+                </a>
+
+                @if($authUser)
+                    <form method="POST" action="{{ $logoutAction }}" class="side-logout-form">
+                        @csrf
+                        <button type="submit" class="btn side-logout-btn" id="sidebarLogoutBtn">Sign out</button>
+                    </form>
+                @endif
+            </div>
         </aside>
 
         <!-- Mobile Drawer Overlay -->

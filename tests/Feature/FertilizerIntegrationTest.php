@@ -5,11 +5,14 @@ namespace Tests\Feature;
 use App\Models\FertilizerRecommendation;
 use App\Models\IotDevice;
 use App\Models\SoilSample;
+use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Http;
+use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
 class FertilizerIntegrationTest extends TestCase
@@ -17,13 +20,16 @@ class FertilizerIntegrationTest extends TestCase
     use RefreshDatabase;
 
     protected bool $seed = true;
-    protected string $validToken = 'demo-esp32-token-2025';
+    protected string $validToken;
     protected string $deviceUid = 'ESP32-01';
     protected string $sampleCode = 'SS-2025-018';
 
     protected function setUp(): void
     {
         parent::setUp();
+        Cache::flush();
+
+        $this->validToken = (string) env('DEMO_ESP32_01_TOKEN', 'phpunit-esp32-device-token-01');
 
         Config::set('fertilizer.ml_service', [
             'url' => 'http://ml.soilsense.test',
@@ -31,10 +37,20 @@ class FertilizerIntegrationTest extends TestCase
             'timeout_seconds' => 5,
             'retry_times' => 0,
             'low_confidence_threshold' => 0.55,
+            'circuit_breaker_seconds' => 60,
         ]);
+        Config::set('crop_ml.ml_service', [
+            'url' => 'http://ml.soilsense.test',
+            'api_key' => 'test-ml-api-key',
+            'timeout_seconds' => 5,
+            'retry_times' => 0,
+            'low_confidence_threshold' => 0.55,
+            'circuit_breaker_seconds' => 60,
+        ]);
+        Config::set('fertilizer.rain_guard.open_meteo_url', 'https://api.open-meteo.test/v1/forecast');
+        Config::set('crop_ml.climate.open_meteo_archive_url', 'https://archive-api.open-meteo.test/v1/archive');
 
-        Config::set('fertilizer.rain_guard.open_meteo_url', 'https://api.open-meteo.com/v1/forecast');
-
+        $baseHour = now()->startOfHour();
         Http::fake([
             'http://ml.soilsense.test/predict' => Http::response([
                 'predicted_fertilizer' => 'Compost',
@@ -49,25 +65,60 @@ class FertilizerIntegrationTest extends TestCase
                 'crop_mapped_from' => null,
                 'warnings' => [],
             ], 200),
-            'https://api.open-meteo.com/*' => Http::response([
+            'http://ml.soilsense.test/predict-crop' => Http::response([
+                'predicted_crop' => 'rice',
+                'predicted_crop_display' => 'Rice',
+                'confidence' => 0.88,
+                'low_confidence' => false,
+                'top_predictions' => [
+                    ['crop' => 'rice', 'display_name' => 'Rice', 'probability' => 0.88],
+                    ['crop' => 'banana', 'display_name' => 'Banana', 'probability' => 0.08],
+                    ['crop' => 'coconut', 'display_name' => 'Coconut', 'probability' => 0.04],
+                ],
+                'model_version' => '1.0.0',
+            ], 200),
+            'https://api.open-meteo.test/*' => Http::response([
                 'hourly' => [
-                    'time' => ['2026-11-21T00:00', '2026-11-21T01:00', '2026-11-21T02:00'],
+                    'time' => [
+                        $baseHour->copy()->format('Y-m-d\TH:i'),
+                        $baseHour->copy()->addHour()->format('Y-m-d\TH:i'),
+                        $baseHour->copy()->addHours(2)->format('Y-m-d\TH:i'),
+                    ],
                     'precipitation' => [0.0, 0.2, 0.1],
                     'precipitation_probability' => [10, 20, 15],
+                ],
+            ], 200),
+            'https://archive-api.open-meteo.test/*' => Http::response([
+                'daily' => [
+                    'temperature_2m_mean' => [27.0, 27.5],
+                    'relative_humidity_2m_mean' => [82.0, 84.0],
+                    'precipitation_sum' => [110.0, 120.0],
                 ],
             ], 200),
         ]);
     }
 
+    private function seededOperator(): User
+    {
+        return User::where('email', 'juan@example.edu.ph')->firstOrFail();
+    }
+
     public function test_esp32_readings_endpoint_generates_fertilizer_recommendation_from_4_sensors(): void
     {
-        $liveDevice = IotDevice::create([
+        $owner = $this->seededOperator();
+
+        $liveDevice = new IotDevice([
+            'user_id' => $owner->id,
             'device_uid' => 'ESP32-LIVE-01',
             'name' => 'Live Field Node',
             'status' => 'online',
             'is_demo' => false,
-            'api_token_hash' => hash('sha256', 'live-esp32-token'),
         ]);
+        $liveDevice->api_token_hash = IotDevice::hashToken('live-esp32-token');
+        $liveDevice->save();
+
+        $sample = SoilSample::where('sample_code', $this->sampleCode)->firstOrFail();
+        $sample->update(['device_id' => $liveDevice->id]);
 
         $response = $this->withHeaders([
             'Authorization' => 'Bearer live-esp32-token',
@@ -110,6 +161,7 @@ class FertilizerIntegrationTest extends TestCase
                 return false;
             }
             $body = $request->data();
+
             return !array_key_exists('n', $body)
                 && !array_key_exists('p', $body)
                 && !array_key_exists('k', $body)
@@ -120,6 +172,8 @@ class FertilizerIntegrationTest extends TestCase
 
     public function test_esp32_readings_endpoint_skips_fertilizer_when_assessment_not_triggered(): void
     {
+        $device = IotDevice::where('device_uid', $this->deviceUid)->firstOrFail();
+
         SoilSample::create([
             'sample_code' => 'SS-SPARSE-001',
             'name' => 'Sparse Probe Sample',
@@ -127,6 +181,8 @@ class FertilizerIntegrationTest extends TestCase
             'testing_method' => 'prototype_sensor',
             'source_type' => 'demo',
             'assessment_status' => 'incomplete',
+            'device_id' => $device->id,
+            'user_id' => $device->user_id,
         ]);
 
         $response = $this->withHeaders([
@@ -146,7 +202,9 @@ class FertilizerIntegrationTest extends TestCase
 
     public function test_web_fertilizer_refresh_endpoint_recalculates_without_npk_and_validates_inputs(): void
     {
-        $validResponse = $this->post('/report/SS-2025-016/fertilizer', [
+        $owner = $this->seededOperator();
+
+        $validResponse = $this->actingAs($owner)->post('/report/SS-2025-016/fertilizer', [
             'crop' => 'Tomato',
             'soil_type' => 'Clay',
             'latitude' => 14.2000,
@@ -168,42 +226,43 @@ class FertilizerIntegrationTest extends TestCase
             'predicted_fertilizer' => 'Compost',
         ]);
 
-        // Invalid soil_type and coordinates
-        $invalidResponse = $this->from('/report/SS-2025-016')->post('/report/SS-2025-016/fertilizer', [
-            'soil_type' => 'InvalidType',
-            'latitude' => 120.0,
-            'longitude' => -200.0,
-        ]);
+        $invalidResponse = $this->actingAs($owner)
+            ->from('/report/SS-2025-016')
+            ->post('/report/SS-2025-016/fertilizer', [
+                'soil_type' => 'InvalidType',
+                'latitude' => 120.0,
+                'longitude' => -200.0,
+            ]);
 
         $invalidResponse->assertRedirect('/report/SS-2025-016');
         $invalidResponse->assertSessionHasErrors(['soil_type', 'latitude', 'longitude']);
     }
 
-    public function test_mobile_api_fertilizer_endpoints_enforce_token_auth_and_omit_npk(): void
+    public function test_mobile_api_fertilizer_endpoints_enforce_sanctum_auth_ownership_and_omit_npk(): void
     {
-        // 1. Missing token -> 401
-        $getNoToken = $this->getJson('/api/v1/mobile/samples/SS-2025-016/fertilizer');
-        $getNoToken->assertStatus(401)
-            ->assertJsonPath('code', 'AUTH_TOKEN_MISSING');
-
-        $postNoToken = $this->postJson('/api/v1/mobile/samples/SS-2025-016/fertilizer', [
+        // 1. Missing Sanctum token -> 401
+        $this->getJson('/api/v1/mobile/samples/SS-2025-016/fertilizer')->assertStatus(401);
+        $this->postJson('/api/v1/mobile/samples/SS-2025-016/fertilizer', [
             'crop' => 'Tomato',
             'soil_type' => 'Loamy',
-        ]);
-        $postNoToken->assertStatus(401)
-            ->assertJsonPath('code', 'AUTH_TOKEN_MISSING');
+        ])->assertStatus(401);
 
         // 2. Invalid token -> 401
-        $getBadToken = $this->withHeaders([
+        $this->withHeaders([
             'Authorization' => 'Bearer bad-token-value',
-        ])->getJson('/api/v1/mobile/samples/SS-2025-016/fertilizer');
-        $getBadToken->assertStatus(401)
-            ->assertJsonPath('code', 'AUTH_TOKEN_INVALID');
+        ])->getJson('/api/v1/mobile/samples/SS-2025-016/fertilizer')->assertStatus(401);
 
-        // 3. Valid token POST -> 201 + FertilizerRecommendationResource without npk
-        $postValid = $this->withHeaders([
-            'Authorization' => 'Bearer ' . $this->validToken,
-        ])->postJson('/api/v1/mobile/samples/SS-2025-016/fertilizer', [
+        // 3. Unowned user (User B) -> 404
+        $otherUser = User::factory()->create();
+        Sanctum::actingAs($otherUser);
+        $this->getJson('/api/v1/mobile/samples/SS-2025-016/fertilizer')->assertStatus(404);
+        $this->postJson('/api/v1/mobile/samples/SS-2025-016/fertilizer', ['crop' => 'Tomato'])->assertStatus(404);
+
+        // 4. Owner Sanctum POST -> 201 + FertilizerRecommendationResource without npk
+        $owner = $this->seededOperator();
+        Sanctum::actingAs($owner);
+
+        $postValid = $this->postJson('/api/v1/mobile/samples/SS-2025-016/fertilizer', [
             'crop' => 'Tomato',
             'soil_type' => 'Loamy',
         ]);
@@ -232,11 +291,8 @@ class FertilizerIntegrationTest extends TestCase
 
         $this->assertArrayNotHasKey('npk', $postValid->json('data'));
 
-        // 4. Valid token GET -> 200
-        $getValid = $this->withHeaders([
-            'X-Device-Token' => $this->validToken,
-        ])->getJson('/api/v1/mobile/samples/SS-2025-016/fertilizer');
-
+        // 5. Owner GET -> 200
+        $getValid = $this->getJson('/api/v1/mobile/samples/SS-2025-016/fertilizer');
         $getValid->assertStatus(200)
             ->assertJsonPath('success', true)
             ->assertJsonPath('data.predicted_fertilizer', 'Compost');
@@ -246,6 +302,7 @@ class FertilizerIntegrationTest extends TestCase
 
     public function test_csv_export_omits_npk_columns_and_keeps_fertilizer_recommendation_columns(): void
     {
+        $owner = $this->seededOperator();
         $sample = SoilSample::where('sample_code', 'SS-2025-016')->firstOrFail();
         $reading = $sample->latestReading()->firstOrFail();
 
@@ -262,7 +319,7 @@ class FertilizerIntegrationTest extends TestCase
             'fallback_used' => false,
         ]);
 
-        $response = $this->get('/settings/export/samples');
+        $response = $this->actingAs($owner)->get('/settings/export/samples');
         $response->assertStatus(200);
 
         $content = $response->streamedContent();
@@ -282,6 +339,7 @@ class FertilizerIntegrationTest extends TestCase
 
     public function test_report_view_renders_fertilizer_card_recalculation_form_and_4_sensor_disclaimer_without_npk_inputs(): void
     {
+        $owner = $this->seededOperator();
         $sample = SoilSample::where('sample_code', 'SS-2025-016')->firstOrFail();
         $reading = $sample->latestReading()->firstOrFail();
 
@@ -312,7 +370,7 @@ class FertilizerIntegrationTest extends TestCase
             'fallback_used' => false,
         ]);
 
-        $response = $this->get('/report/SS-2025-016');
+        $response = $this->actingAs($owner)->get('/report/SS-2025-016');
 
         $response->assertStatus(200)
             ->assertSee('Fertilizer Recommendation')
@@ -338,8 +396,9 @@ class FertilizerIntegrationTest extends TestCase
 
     public function test_report_view_auto_generates_fallback_recommendation_for_partial_4_sensor_sample(): void
     {
-        // Seeded SS-2025-017 has pH=6.50, temp=27.0, moisture=null, ec=null
-        $response = $this->get('/report/SS-2025-017');
+        $owner = $this->seededOperator();
+
+        $response = $this->actingAs($owner)->get('/report/SS-2025-017');
 
         $response->assertStatus(200)
             ->assertSee('Fertilizer Recommendation')
@@ -354,6 +413,7 @@ class FertilizerIntegrationTest extends TestCase
 
     public function test_report_view_renders_delay_and_manual_check_rain_advisories_and_fallback_badge(): void
     {
+        $owner = $this->seededOperator();
         $sample = SoilSample::where('sample_code', 'SS-2025-016')->firstOrFail();
         $reading = $sample->latestReading()->firstOrFail();
 
@@ -376,7 +436,7 @@ class FertilizerIntegrationTest extends TestCase
                 'api_failed' => false,
                 'precipitation_sum_mm' => 24.5,
                 'max_precipitation_probability' => 85,
-                'suggested_dry_window' => ['label' => '2026-11-22T06:00 to 2026-11-22T14:00 (8h dry window)'],
+                'suggested_dry_window' => ['label' => '2026-11-28T06:00 to 2026-11-28T14:00 (8h dry window)'],
                 'location_label' => 'Greenhouse 2',
                 'message' => 'Heavy rain risk detected over the next 72h. Delay fertilizer application.',
             ],
@@ -384,13 +444,13 @@ class FertilizerIntegrationTest extends TestCase
             'fallback_used' => true,
         ]);
 
-        $delayResponse = $this->get('/report/SS-2025-016');
+        $delayResponse = $this->actingAs($owner)->get('/report/SS-2025-016');
         $delayResponse->assertStatus(200)
             ->assertSee('Rule-based fallback')
             ->assertSee('Delay Application')
             ->assertSee('24.5 mm')
             ->assertSee('85%')
-            ->assertSee('2026-11-22T06:00 to 2026-11-22T14:00 (8h dry window)')
+            ->assertSee('2026-11-28T06:00 to 2026-11-28T14:00 (8h dry window)')
             ->assertSee('Single application');
 
         $rec->update([
@@ -402,7 +462,7 @@ class FertilizerIntegrationTest extends TestCase
             ],
         ]);
 
-        $manualResponse = $this->get('/report/SS-2025-016');
+        $manualResponse = $this->actingAs($owner)->get('/report/SS-2025-016');
         $manualResponse->assertStatus(200)
             ->assertSee('Check Weather Manually')
             ->assertSee('Unable to reach Open-Meteo weather service.');
@@ -410,7 +470,7 @@ class FertilizerIntegrationTest extends TestCase
 
     public function test_analysis_view_keeps_soil_type_and_omits_npk_inputs(): void
     {
-        $response = $this->get('/analysis');
+        $response = $this->actingAs($this->seededOperator())->get('/analysis');
 
         $response->assertStatus(200)
             ->assertSee('Optional Soil Type')
@@ -427,7 +487,7 @@ class FertilizerIntegrationTest extends TestCase
 
     public function test_history_view_renders_4_sensor_trend_chart_and_omits_npk_column(): void
     {
-        $response = $this->get('/history');
+        $response = $this->actingAs($this->seededOperator())->get('/history');
 
         $response->assertStatus(200)
             ->assertSee('Soil Sensor Trend Lines')

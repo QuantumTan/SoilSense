@@ -4,6 +4,7 @@ namespace Tests\Unit;
 
 use App\Models\SensorReading;
 use App\Services\CropPredictionService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Cache;
@@ -14,6 +15,9 @@ use Tests\TestCase;
 
 class CropPredictionServiceTest extends TestCase
 {
+    use RefreshDatabase;
+
+    protected bool $seed = true;
     protected CropPredictionService $service;
 
     protected function setUp(): void
@@ -81,6 +85,7 @@ class CropPredictionServiceTest extends TestCase
 
         Http::assertSent(function (Request $request) {
             $body = $request->data();
+
             return $request->hasHeader('X-API-KEY', 'secret-crop-key')
                 && isset($body['ph'], $body['climate_temperature'], $body['climate_humidity'], $body['climate_rainfall'])
                 && !array_key_exists('n', $body)
@@ -97,25 +102,59 @@ class CropPredictionServiceTest extends TestCase
         $res1 = $this->service->predict($uncalibrated, $this->makeClimate());
         $this->assertTrue($res1['fallback_used']);
         $this->assertSame(CropPredictionService::FALLBACK_MODEL_VERSION, $res1['model_version']);
+        $this->assertNotEmpty($res1['top_predictions'][0]['catalog_crop_name']);
 
         $missingEc = $this->makeValidReading(['ec' => null]);
         $res2 = $this->service->predict($missingEc, $this->makeClimate());
         $this->assertTrue($res2['fallback_used']);
+        $this->assertNotEmpty($res2['top_predictions']);
 
         Http::assertNothingSent();
     }
 
-    public function test_timeout_falls_back_to_fao_baseline(): void
+    public function test_timeout_falls_back_to_fao_baseline_and_trips_circuit_breaker(): void
     {
         Http::fake([
-            'http://ml.soilsense.test/predict-crop' => function () {
-                throw new ConnectionException('Connection timed out');
-            },
+            'http://ml.soilsense.test/predict-crop' => Http::failedConnection('Connection timed out'),
         ]);
 
         $timeoutRes = $this->service->predict($this->makeValidReading(), $this->makeClimate());
         $this->assertTrue($timeoutRes['fallback_used']);
         $this->assertStringContainsString('timed out', (string) $timeoutRes['fallback_reason']);
+        $this->assertTrue(Cache::has(CropPredictionService::CIRCUIT_BREAKER_KEY));
+        Http::assertSentCount(2); // 1 initial attempt + 1 retry on ConnectionException
+
+        // Subsequent call while breaker is active skips HTTP entirely
+        $this->resetHttpFake();
+        Http::fake();
+        $cooldownRes = $this->service->predict($this->makeValidReading(), $this->makeClimate());
+        $this->assertTrue($cooldownRes['fallback_used']);
+        $this->assertStringContainsString('cooling down', (string) $cooldownRes['fallback_reason']);
+        Http::assertNothingSent();
+    }
+
+    public function test_client_errors_401_and_422_do_not_retry_or_trip_circuit_breaker(): void
+    {
+        Http::fake([
+            'http://ml.soilsense.test/predict-crop' => Http::response(['detail' => 'Unauthorized'], 401),
+        ]);
+
+        $res401 = $this->service->predict($this->makeValidReading(), $this->makeClimate());
+        $this->assertTrue($res401['fallback_used']);
+        $this->assertStringContainsString('HTTP 401', (string) $res401['fallback_reason']);
+        $this->assertFalse(Cache::has(CropPredictionService::CIRCUIT_BREAKER_KEY));
+        Http::assertSentCount(1);
+
+        $this->resetHttpFake();
+        Http::fake([
+            'http://ml.soilsense.test/predict-crop' => Http::response(['detail' => 'Validation error'], 422),
+        ]);
+
+        $res422 = $this->service->predict($this->makeValidReading(), $this->makeClimate());
+        $this->assertTrue($res422['fallback_used']);
+        $this->assertStringContainsString('HTTP 422', (string) $res422['fallback_reason']);
+        $this->assertFalse(Cache::has(CropPredictionService::CIRCUIT_BREAKER_KEY));
+        Http::assertSentCount(1);
     }
 
     public function test_low_confidence_falls_back_to_fao_baseline(): void

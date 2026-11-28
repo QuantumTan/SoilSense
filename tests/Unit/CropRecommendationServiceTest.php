@@ -70,11 +70,11 @@ class CropRecommendationServiceTest extends TestCase
             'assessment_status' => 'reviewed',
         ]);
 
-        // High EC (2.4 mS/cm) exceeds maize max_ec (1.7) & kidneybeans max_ec (1.0), while Cotton (7.7) aligns
+        // High EC (2.6 mS/cm) exceeds Sweet Corn max_ec (2.5) & kidneybeans max_ec (1.0), while Cotton (7.7) aligns
         $reading = SensorReading::create([
             'soil_sample_id' => $sample->id,
             'ph' => 6.4,
-            'ec' => 2.4,
+            'ec' => 2.6,
             'ec_unit' => 'mS/cm',
             'moisture' => 52.0,
             'moisture_unit' => '% VWC',
@@ -92,7 +92,54 @@ class CropRecommendationServiceTest extends TestCase
         $this->assertSame('Sweet Corn (Maize)', $rec->predicted_crop);
         $this->assertSame('Sweet Corn', $rec->top_predictions[0]['catalog_crop_name']);
         $this->assertSame('conflict', $rec->top_predictions[0]['guardrail_status']);
-        $this->assertStringContainsString('EC 2.40 mS/cm', $rec->top_predictions[0]['conflict_reasons'][0]);
+        $this->assertStringContainsString('EC 2.60 mS/cm', $rec->top_predictions[0]['conflict_reasons'][0]);
+        // AUD-35: kidneybeans is no longer mis-aliased to String Beans
+        $this->assertNull($rec->top_predictions[1]['catalog_crop_name']);
+        $this->assertSame('conflict', $rec->top_predictions[1]['guardrail_status']);
         $this->assertSame('aligned', $rec->top_predictions[2]['guardrail_status']);
+    }
+
+    public function test_fallback_candidates_still_enforce_catalog_fao_guardrails(): void
+    {
+        Config::set('crop_ml.ml_service.api_key', '');
+        Http::fake([
+            'https://archive-api.open-meteo.test/*' => Http::response([
+                'daily' => [
+                    'temperature_2m_mean' => [27.0],
+                    'relative_humidity_2m_mean' => [80.0],
+                    'precipitation_sum' => [90.0],
+                ],
+            ], 200),
+        ]);
+
+        $sample = SoilSample::create([
+            'sample_code' => 'SS-CROP-UNIT-02',
+            'name' => 'Acid Saline Stress',
+            'location' => 'Laguna',
+            'collected_at' => now(),
+            'testing_method' => 'In-situ probe',
+            'source_type' => 'live',
+            'assessment_status' => 'preliminary',
+        ]);
+
+        $reading = SensorReading::create([
+            'soil_sample_id' => $sample->id,
+            'ph' => 4.2,
+            'ec' => 5.0,
+            'ec_unit' => 'mS/cm',
+            'moisture' => 55.0,
+            'moisture_unit' => '% VWC',
+            'temperature' => 26.0,
+            'is_valid' => true,
+            'recorded_at' => now(),
+            'data_source' => 'live',
+        ]);
+
+        $rec = app(CropRecommendationService::class)->recommend($sample, $reading);
+
+        $this->assertTrue($rec->fallback_used);
+        $this->assertNotEmpty($rec->top_predictions);
+        $this->assertSame('conflict', $rec->top_predictions[0]['guardrail_status']);
+        $this->assertNotEmpty($rec->top_predictions[0]['conflict_reasons']);
     }
 }

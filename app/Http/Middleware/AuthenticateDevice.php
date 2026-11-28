@@ -16,7 +16,7 @@ class AuthenticateDevice
     {
         $token = $request->bearerToken() ?: $request->header('X-Device-Token');
 
-        if (!$token) {
+        if (!is_string($token) || trim($token) === '') {
             return response()->json([
                 'success' => false,
                 'error' => 'Unauthorized: Missing device authentication token.',
@@ -24,12 +24,15 @@ class AuthenticateDevice
             ], Response::HTTP_UNAUTHORIZED);
         }
 
-        // Compute SHA-256 hash to compare with stored credential hash
-        $tokenHash = hash('sha256', $token);
+        $tokenHash = IotDevice::hashToken($token);
 
         $device = IotDevice::where('api_token_hash', $tokenHash)->first();
 
-        if (!$device) {
+        if (
+            !$device
+            || !is_string($device->api_token_hash)
+            || !hash_equals($device->api_token_hash, $tokenHash)
+        ) {
             return response()->json([
                 'success' => false,
                 'error' => 'Unauthorized: Invalid device authentication token.',
@@ -37,7 +40,6 @@ class AuthenticateDevice
             ], Response::HTTP_UNAUTHORIZED);
         }
 
-        // Attach authenticated device to request attributes
         $request->attributes->set('authenticated_device', $device);
 
         return $next($request);

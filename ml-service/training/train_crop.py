@@ -124,8 +124,36 @@ DATASET_CAVEATS = {
 }
 
 
+def resolve_crop_data_path(
+    data_path: Path | None = None,
+    service_root: Path | None = None,
+) -> Path:
+    """Resolve crop CSV path across Crop_recommendation.csv / crop_recommendation.csv casing."""
+    root = service_root or Path(__file__).resolve().parent.parent
+    if data_path is None:
+        for filename in ("Crop_recommendation.csv", "crop_recommendation.csv"):
+            candidate = root / "data" / filename
+            if candidate.exists():
+                return candidate
+        return root / "data" / "Crop_recommendation.csv"
+
+    if data_path.exists():
+        return data_path
+
+    alt_names = {
+        "crop_recommendation.csv": "Crop_recommendation.csv",
+        "Crop_recommendation.csv": "crop_recommendation.csv",
+    }
+    alt = alt_names.get(data_path.name)
+    if alt is not None:
+        sibling = data_path.parent / alt
+        if sibling.exists():
+            return sibling
+    return data_path
+
+
 def clean_dataset(raw_df: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, Any]]:
-    """Drop duplicates, handle nulls, normalize crop labels, and validate bounds."""
+    """Drop duplicates, handle nulls/corrupted feature strings, normalize crop labels, and validate bounds."""
     df = raw_df.copy()
     raw_rows = int(len(df))
 
@@ -133,24 +161,34 @@ def clean_dataset(raw_df: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, Any]]:
     if TARGET_COLUMN not in df.columns:
         raise ValueError(f"Expected target column '{TARGET_COLUMN}' in dataset.")
 
-    df[TARGET_COLUMN] = df[TARGET_COLUMN].astype(str).str.strip().str.lower()
-    df = df.dropna(subset=[TARGET_COLUMN])
+    non_null_target = df[TARGET_COLUMN].notna()
+    df.loc[non_null_target, TARGET_COLUMN] = (
+        df.loc[non_null_target, TARGET_COLUMN].astype(str).str.strip().str.lower()
+    )
+    df.loc[df[TARGET_COLUMN] == "", TARGET_COLUMN] = np.nan
+    df = df.dropna(subset=[TARGET_COLUMN]).copy()
     null_target_dropped = raw_rows - int(len(df))
-
-    for col in ABLATION_FEATURES_7:
-        if col in df.columns:
-            df[col] = pd.to_numeric(df[col], errors="coerce")
 
     out_of_range_mask = pd.Series(False, index=df.index)
     out_of_range_by_col: dict[str, int] = {}
-    for col, (low, high) in AGRONOMIC_BOUNDS.items():
+    for col in ABLATION_FEATURES_7:
         if col not in df.columns:
             continue
-        bad = df[col].notna() & ((df[col] < low) | (df[col] > high))
-        count = int(bad.sum())
+        if df[col].dtype == object or pd.api.types.is_string_dtype(df[col]):
+            non_null_col = df[col].notna()
+            df.loc[non_null_col, col] = df.loc[non_null_col, col].astype(str).str.strip()
+            df.loc[df[col] == "", col] = np.nan
+
+        numeric_vals = pd.to_numeric(df[col], errors="coerce")
+        invalid_coercion = df[col].notna() & numeric_vals.isna()
+        low, high = AGRONOMIC_BOUNDS[col]
+        outside_bounds = numeric_vals.notna() & ((numeric_vals < low) | (numeric_vals > high))
+        col_bad = invalid_coercion | outside_bounds
+        count = int(col_bad.sum())
         if count > 0:
             out_of_range_by_col[col] = count
-        out_of_range_mask |= bad
+        df[col] = numeric_vals
+        out_of_range_mask |= col_bad
 
     out_of_range_dropped = int(out_of_range_mask.sum())
     df = df.loc[~out_of_range_mask].copy()
@@ -483,7 +521,10 @@ def train_and_export(
     model_version: str = "1.0.0",
 ) -> dict[str, Any]:
     """Run full cleaning, 5-fold CV benchmark, ablation, holdout audit, and export artifacts."""
-    raw_df = pd.read_csv(data_path)
+    resolved_data_path = resolve_crop_data_path(data_path)
+    if not resolved_data_path.exists():
+        raise FileNotFoundError(f"Training crop dataset not found: {resolved_data_path}")
+    raw_df = pd.read_csv(resolved_data_path)
     df, cleaning_summary = clean_dataset(raw_df)
 
     classes = sorted(df[TARGET_COLUMN].unique().tolist())
@@ -529,10 +570,10 @@ def train_and_export(
     best_cv = max(pool, key=lambda r: (r["cv_macro_f1"], r["cv_top3_accuracy"], r["cv_accuracy"]))
     selected_name = best_cv["model"]
 
-    # Ablation check: same GradientBoosting family with all 7 features (including N, P, K)
+    # Ablation check: same selected model family with all 7 features (including N, P, K)
     ablation_7 = cross_validate_candidate(
-        name="GradientBoostingClassifier",
-        spec=candidates["GradientBoostingClassifier"],
+        name=selected_name,
+        spec=candidates[selected_name],
         X_train=X_train,
         y_train=y_train,
         feature_names=ABLATION_FEATURES_7,
@@ -644,8 +685,8 @@ def main() -> None:
     parser.add_argument(
         "--data",
         type=Path,
-        default=service_root / "data" / "crop_recommendation.csv",
-        help="Path to raw Crop_recommendation.csv",
+        default=None,
+        help="Path to raw Crop_recommendation.csv (defaults to data/Crop_recommendation.csv or data/crop_recommendation.csv)",
     )
     parser.add_argument(
         "--model-out",
@@ -669,8 +710,9 @@ def main() -> None:
     parser.add_argument("--model-version", type=str, default="1.0.0")
     args = parser.parse_args()
 
+    resolved_data_path = resolve_crop_data_path(args.data, service_root)
     metadata = train_and_export(
-        data_path=args.data,
+        data_path=resolved_data_path,
         model_path=args.model_out,
         metadata_path=args.metadata_out,
         report_path=args.report_out,

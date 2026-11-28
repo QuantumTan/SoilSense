@@ -264,4 +264,37 @@ class CropSuitabilityServiceTest extends TestCase
         $this->assertEquals(0.0, $result['confidence_score']);
         $this->assertEmpty($result['parameters_evaluated']);
     }
+
+    /**
+     * Test 9 (AUD-11 / AUD-12): Out-of-bounds calibrated moisture (>100%) is flagged invalid and excluded from usable count,
+     * while 3 valid parameters with null moisture and optimal pH qualify as Strong Match.
+     */
+    public function test_out_of_bounds_calibrated_moisture_and_null_moisture_strong_match_rules(): void
+    {
+        $invalidMoistureReading = new SensorReading([
+            'ph' => 6.4,
+            'temperature' => 24.0,
+            'moisture' => 115.0,
+            'moisture_unit' => '% VWC',
+            'ec' => 1.2,
+            'is_valid' => true,
+        ]);
+
+        $this->assertSame(3, $this->service->countUsableParameters($invalidMoistureReading));
+        $invalidResult = $this->service->evaluateCrop($this->tomato, $invalidMoistureReading);
+        $this->assertSame('invalid', $invalidResult['moisture_status']);
+        $this->assertNotContains('Soil Moisture', $invalidResult['parameters_evaluated']);
+        $this->assertSame(CropSuitabilityService::TIER_LIMITED_MATCH, $invalidResult['suitability_tier']);
+
+        $threeParamNullMoisture = new SensorReading([
+            'ph' => 6.4,
+            'temperature' => 24.0,
+            'moisture' => null,
+            'ec' => 1.2,
+            'is_valid' => true,
+        ]);
+
+        $strongResult = $this->service->evaluateCrop($this->tomato, $threeParamNullMoisture);
+        $this->assertSame(CropSuitabilityService::TIER_STRONG_MATCH, $strongResult['suitability_tier']);
+    }
 }

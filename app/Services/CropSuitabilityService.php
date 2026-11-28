@@ -170,41 +170,44 @@ class CropSuitabilityService
             $missingMeasurements[] = 'Calibrated volumetric moisture (% VWC)';
             $limitingFactors[] = "Soil moisture is reported as an uncalibrated raw index ({$reading->moisture} {$reading->moisture_unit}); volumetric water content (% VWC) cannot be compared against crop requirements without soil-specific calibration.";
         } else {
-            $evaluatedParameters[] = 'Soil Moisture';
             $moisture = (float) $reading->moisture;
 
             if ($moisture < 0.0 || $moisture > 100.0) {
                 $moistureStatus = 'invalid';
                 $limitingFactors[] = "Measured moisture ({$moisture}%) exceeds physical range (0–100%) and flagged for sensor review.";
                 $hasSevereLimiting = true;
-            } elseif ($req->min_moisture !== null && $req->max_moisture !== null) {
-                $evaluatedWeights += self::WEIGHT_MOISTURE;
-                $minM = (float) $req->min_moisture;
-                $maxM = (float) $req->max_moisture;
-                $optMinM = $req->optimal_moisture_min !== null ? (float) $req->optimal_moisture_min : $minM;
-                $optMaxM = $req->optimal_moisture_max !== null ? (float) $req->optimal_moisture_max : $maxM;
-
-                if ($moisture >= $optMinM && $moisture <= $optMaxM) {
-                    $moistureStatus = 'optimal';
-                    $weightedPoints += (self::WEIGHT_MOISTURE * 100.0);
-                    $supportingFactors[] = "Calibrated volumetric moisture {$moisture}% is in the optimal range ({$optMinM}–{$optMaxM}%).";
-                } elseif ($moisture >= $minM && $moisture <= $maxM) {
-                    $moistureStatus = 'tolerable';
-                    $weightedPoints += (self::WEIGHT_MOISTURE * 75.0);
-                    $supportingFactors[] = "Calibrated volumetric moisture {$moisture}% is within tolerable range ({$minM}–{$maxM}%).";
-                } else {
-                    $moistureStatus = 'limiting';
-                    $weightedPoints += (self::WEIGHT_MOISTURE * 25.0);
-                    $hasLimiting = true;
-                    if ($moisture < $minM) {
-                        $limitingFactors[] = "Soil moisture {$moisture}% is below minimum requirement ({$minM}%) — deficit stress; supplemental irrigation required.";
-                    } else {
-                        $limitingFactors[] = "Soil moisture {$moisture}% exceeds maximum tolerable ({$maxM}%) — waterlogged risk; potential aeration deficit and root rot.";
-                    }
-                }
             } else {
-                $moistureStatus = 'tolerable';
-                $supportingFactors[] = "Calibrated volumetric moisture measured at {$moisture}%.";
+                $evaluatedParameters[] = 'Soil Moisture';
+
+                if ($req->min_moisture !== null && $req->max_moisture !== null) {
+                    $evaluatedWeights += self::WEIGHT_MOISTURE;
+                    $minM = (float) $req->min_moisture;
+                    $maxM = (float) $req->max_moisture;
+                    $optMinM = $req->optimal_moisture_min !== null ? (float) $req->optimal_moisture_min : $minM;
+                    $optMaxM = $req->optimal_moisture_max !== null ? (float) $req->optimal_moisture_max : $maxM;
+
+                    if ($moisture >= $optMinM && $moisture <= $optMaxM) {
+                        $moistureStatus = 'optimal';
+                        $weightedPoints += (self::WEIGHT_MOISTURE * 100.0);
+                        $supportingFactors[] = "Calibrated volumetric moisture {$moisture}% is in the optimal range ({$optMinM}–{$optMaxM}%).";
+                    } elseif ($moisture >= $minM && $moisture <= $maxM) {
+                        $moistureStatus = 'tolerable';
+                        $weightedPoints += (self::WEIGHT_MOISTURE * 75.0);
+                        $supportingFactors[] = "Calibrated volumetric moisture {$moisture}% is within tolerable range ({$minM}–{$maxM}%).";
+                    } else {
+                        $moistureStatus = 'limiting';
+                        $weightedPoints += (self::WEIGHT_MOISTURE * 25.0);
+                        $hasLimiting = true;
+                        if ($moisture < $minM) {
+                            $limitingFactors[] = "Soil moisture {$moisture}% is below minimum requirement ({$minM}%) — deficit stress; supplemental irrigation required.";
+                        } else {
+                            $limitingFactors[] = "Soil moisture {$moisture}% exceeds maximum tolerable ({$maxM}%) — waterlogged risk; potential aeration deficit and root rot.";
+                        }
+                    }
+                } else {
+                    $moistureStatus = 'tolerable';
+                    $supportingFactors[] = "Calibrated volumetric moisture measured at {$moisture}%.";
+                }
             }
         }
 
@@ -266,11 +269,11 @@ class CropSuitabilityService
             $tier = self::TIER_INSUFFICIENT_DATA;
             $tone = self::TONE_GRAY;
             $score = null;
-        } elseif ($hasSevereLimiting || ($hasLimiting && $phStatus === 'limiting')) {
+        } elseif ($hasSevereLimiting || $hasLimiting) {
             $tier = self::TIER_LIMITED_MATCH;
             $tone = self::TONE_AMBER;
             $score = $evaluatedWeights > 0 ? round($weightedPoints / $evaluatedWeights, 1) : null;
-        } elseif ($usableCount >= 3 && $phStatus === 'optimal' && !$hasLimiting && $isCalibrated) {
+        } elseif ($usableCount >= 3 && $phStatus === 'optimal' && !$hasLimiting && ($reading->moisture === null || $isCalibrated)) {
             $tier = self::TIER_STRONG_MATCH;
             $tone = self::TONE_GREEN;
             $score = $evaluatedWeights > 0 ? round($weightedPoints / $evaluatedWeights, 1) : null;
@@ -405,7 +408,7 @@ class CropSuitabilityService
         if ($reading->ec !== null && $reading->ec >= 0.0 && $reading->ec <= 30.0) {
             $count++;
         }
-        if ($reading->moisture !== null && $this->isMoistureCalibrated($reading)) {
+        if ($reading->moisture !== null && $this->isMoistureCalibrated($reading) && $reading->moisture >= 0.0 && $reading->moisture <= 100.0) {
             $count++;
         }
 

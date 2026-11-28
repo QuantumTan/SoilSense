@@ -114,12 +114,17 @@
     </div>
 
     <!-- Hardware Simulator & Telemetry Testing Console -->
-    <section class="simulator-card">
+    <section
+        class="simulator-card"
+        data-device-simulator
+        data-simulate-url="{{ \Illuminate\Support\Facades\Route::has('device.simulate') ? route('device.simulate') : url('/device/simulate') }}"
+        data-device-uid="{{ $device?->device_uid ?? 'ESP32-01' }}"
+    >
         <div class="card-header">
             <div>
                 <span class="section-kicker">Interactive Hardware Pre-Test</span>
                 <h2>ESP32 Telemetry Simulator</h2>
-                <p>Adjust probe parameters and transmit JSON telemetry packets directly to the authenticated REST API.</p>
+                <p>Adjust probe parameters and transmit simulated JSON telemetry packets through your authenticated SoilSense session.</p>
             </div>
             <x-badge tone="blue">Firmware Ready</x-badge>
         </div>
@@ -224,7 +229,7 @@
                     <x-icon name="flask" :size="15" />
                     <span>Target Sample:</span>
                 </label>
-                <input type="text" id="simSampleCode" value="SS-2025-018" placeholder="SS-2025-018">
+                <input type="text" id="simSampleCode" value="{{ $recentReadings->first()?->soilSample?->sample_code ?? 'SS-2025-018' }}" placeholder="SS-2025-018">
 
                 <div class="sim-presets">
                     <span class="sim-presets-label">Presets:</span>
@@ -300,198 +305,3 @@
     </section>
 @endsection
 
-@push('scripts')
-<script>
-    document.addEventListener('DOMContentLoaded', function () {
-        const switcher = document.getElementById('stateSwitcher');
-        const heroCard = document.getElementById('deviceHeroCard');
-        const badge = document.getElementById('deviceHeroBadge');
-        const text = document.getElementById('deviceHeroText');
-        const actionBtn = document.getElementById('deviceHeroActionBtn');
-        const apiPanel = document.getElementById('apiStatusPanel');
-        const logList = document.getElementById('transmissionLogList');
-
-        const states = {
-            online: {
-                className: 'device-hero card state-online',
-                badgeClass: 'badge badge-green',
-                badgeHtml: '<span class="badge-dot"></span>Online · preview',
-                text: 'Previewing healthy online connection state.',
-                btnText: 'View API details'
-            },
-            offline: {
-                className: 'device-hero card state-offline',
-                badgeClass: 'badge badge-gray',
-                badgeHtml: '<span class="badge-dot"></span>Offline · preview',
-                text: 'No recent communication. Last state is not assumed current.',
-                btnText: 'Check API status'
-            },
-            error: {
-                className: 'device-hero card state-error',
-                badgeClass: 'badge badge-red',
-                badgeHtml: '<span class="badge-dot"></span>Sensor error · preview',
-                text: 'Moisture sensor returned an invalid raw value.',
-                btnText: 'Inspect API panel'
-            }
-        };
-
-        switcher.querySelectorAll('button').forEach(btn => {
-            btn.addEventListener('click', function () {
-                switcher.querySelectorAll('button').forEach(b => {
-                    b.classList.remove('active');
-                    b.setAttribute('aria-pressed', 'false');
-                });
-                this.classList.add('active');
-                this.setAttribute('aria-pressed', 'true');
-
-                const state = this.getAttribute('data-state');
-                const conf = states[state];
-
-                heroCard.className = conf.className;
-                badge.className = conf.badgeClass;
-                badge.innerHTML = conf.badgeHtml;
-                text.textContent = conf.text;
-                actionBtn.textContent = conf.btnText;
-            });
-        });
-
-        actionBtn.addEventListener('click', function () {
-            if (!apiPanel) return;
-            apiPanel.scrollIntoView({ behavior: 'smooth', block: 'center' });
-            apiPanel.classList.add('highlight-ring');
-            window.setTimeout(() => apiPanel.classList.remove('highlight-ring'), 1600);
-        });
-
-        const logFilter = document.getElementById('transmissionLogFilter');
-        function applyLogFilter() {
-            const val = logFilter.value;
-            logList.querySelectorAll('.log-row').forEach(row => {
-                row.style.display = (val === 'warnings' && row.getAttribute('data-type') !== 'warning') ? 'none' : 'grid';
-            });
-        }
-        logFilter.addEventListener('change', applyLogFilter);
-
-        const phSlider = document.getElementById('simPhSlider');
-        const phDisplay = document.getElementById('simPhDisplay');
-        const moistureSlider = document.getElementById('simMoistureSlider');
-        const moistureDisplay = document.getElementById('simMoistureDisplay');
-        const tempSlider = document.getElementById('simTempSlider');
-        const tempDisplay = document.getElementById('simTempDisplay');
-        const ecSlider = document.getElementById('simEcSlider');
-        const ecDisplay = document.getElementById('simEcDisplay');
-        const sendBtn = document.getElementById('sendSimulatedPacketBtn');
-        const responseBox = document.getElementById('simResponseBox');
-        const jsonDrawer = document.getElementById('simJsonDrawer');
-        const feedbackBanner = document.getElementById('simFeedbackBanner');
-        const sampleCodeInput = document.getElementById('simSampleCode');
-
-        function updateDisplays() {
-            if (phSlider) {
-                const v = parseFloat(phSlider.value).toFixed(1);
-                phDisplay.textContent = v;
-                phSlider.setAttribute('aria-valuetext', `${v} pH`);
-            }
-            if (moistureSlider) {
-                const v = parseFloat(moistureSlider.value).toFixed(1) + '%';
-                moistureDisplay.textContent = v;
-                moistureSlider.setAttribute('aria-valuetext', v);
-            }
-            if (tempSlider) {
-                const v = parseFloat(tempSlider.value).toFixed(1) + '°C';
-                tempDisplay.textContent = v;
-                tempSlider.setAttribute('aria-valuetext', v);
-            }
-            if (ecSlider) {
-                const v = parseFloat(ecSlider.value).toFixed(2) + ' mS/cm';
-                ecDisplay.textContent = v;
-                ecSlider.setAttribute('aria-valuetext', v);
-            }
-        }
-
-        function prependLogEntry(isError, label, detail) {
-            if (!logList) return;
-            const nowStr = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
-            const row = document.createElement('div');
-            row.className = 'log-row';
-            row.setAttribute('data-type', isError ? 'warning' : 'info');
-            row.innerHTML = `<span class="log-dot ${isError ? 'amber' : ''}" aria-hidden="true"></span><b>${nowStr}</b><span></span><small></small>`;
-            row.querySelector('span:nth-of-type(2)').textContent = label;
-            row.querySelector('small').textContent = detail;
-            logList.prepend(row);
-            applyLogFilter();
-        }
-
-        if (phSlider) {
-            phSlider.addEventListener('input', updateDisplays);
-            moistureSlider.addEventListener('input', updateDisplays);
-            tempSlider.addEventListener('input', updateDisplays);
-            ecSlider.addEventListener('input', updateDisplays);
-
-            document.querySelectorAll('.sim-preset-btn').forEach(btn => {
-                btn.addEventListener('click', function () {
-                    phSlider.value = this.getAttribute('data-ph');
-                    moistureSlider.value = this.getAttribute('data-moisture');
-                    tempSlider.value = this.getAttribute('data-temp');
-                    ecSlider.value = this.getAttribute('data-ec');
-                    updateDisplays();
-                });
-            });
-
-            sendBtn.addEventListener('click', async function () {
-                sendBtn.disabled = true;
-                sendBtn.innerHTML = '<span>Transmitting...</span>';
-                feedbackBanner.hidden = true;
-
-                const payload = {
-                    sample_id: sampleCodeInput.value.trim() || 'SS-2025-018',
-                    device_id: 'ESP32-01',
-                    ph: parseFloat(phSlider.value),
-                    moisture_percent: parseFloat(moistureSlider.value),
-                    temperature_c: parseFloat(tempSlider.value),
-                    ec_ms_cm: parseFloat(ecSlider.value)
-                };
-
-                try {
-                    const res = await fetch('/api/v1/readings', {
-                        method: 'POST',
-                        headers: {
-                            'Content-Type': 'application/json',
-                            'Accept': 'application/json',
-                            'Authorization': 'Bearer demo-esp32-token-2025'
-                        },
-                        body: JSON.stringify(payload)
-                    });
-
-                    const json = await res.json();
-
-                    if (res.ok) {
-                        feedbackBanner.className = 'sim-feedback-toast success';
-                        feedbackBanner.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg><span>Telemetry Ingested! Sample <b>${payload.sample_id}</b> updated to <b>${json.data?.assessment?.status ?? 'reviewed'}</b>.</span>`;
-                        feedbackBanner.hidden = false;
-                        prependLogEntry(false, `Simulated packet accepted (${payload.sample_id})`, '4 of 4 calibrated channels stored');
-                    } else {
-                        feedbackBanner.className = 'sim-feedback-toast error';
-                        feedbackBanner.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg><span>Transmission Rejected: ${json.error || 'Validation error'}</span>`;
-                        feedbackBanner.hidden = false;
-                        prependLogEntry(true, `Packet rejected (${payload.sample_id})`, json.error || `HTTP ${res.status}`);
-                    }
-
-                    if (jsonDrawer) {
-                        jsonDrawer.hidden = false;
-                        jsonDrawer.open = true;
-                    }
-                    responseBox.textContent = `// HTTP ${res.status} Response\n` + JSON.stringify(json, null, 2);
-                    responseBox.style.color = res.ok ? '#4ade80' : '#f87171';
-                } catch (err) {
-                    feedbackBanner.className = 'sim-feedback-toast error';
-                    feedbackBanner.textContent = `Network Error: ${err.message}`;
-                    feedbackBanner.hidden = false;
-                } finally {
-                    sendBtn.disabled = false;
-                    sendBtn.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg><span>Send ESP32 Telemetry</span>';
-                }
-            });
-        }
-    });
-</script>
-@endpush

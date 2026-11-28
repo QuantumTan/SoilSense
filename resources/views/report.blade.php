@@ -27,7 +27,7 @@
                 <x-icon name="download" :size="16" />
                 <span>Export CSV</span>
             </a>
-            <button type="button" class="btn btn-primary" onclick="window.print()">Print / Save PDF</button>
+            <button type="button" class="btn btn-primary" id="printReportBtn">Print / Save PDF</button>
         </div>
     </div>
 
@@ -100,7 +100,7 @@
         <div class="result-crop-grid">
             @forelse(array_slice($crops, 0, 3) as $index => $crop)
                 <article class="card result-crop">
-                    <img src="{{ $crop['image'] }}" alt="{{ $crop['name'] }} crop" loading="lazy">
+                    <img src="{{ $crop['image'] }}" alt="{{ $crop['name'] }} crop" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='/images/crops/fallback.svg';">
                     <div class="result-crop-content">
                         <div class="result-crop-title">
                             <span class="crop-rank">0{{ $index + 1 }}</span>
@@ -621,21 +621,29 @@
             <div class="sim-shift-strip">
                 <div>
                     <small>Estimated Soil pH Shift</small>
-                    <b>
-                        {{ $sim['before_ph'] !== null ? number_format((float) $sim['before_ph'], 1) : 'N/A' }}
-                        &rarr;
-                        {{ $sim['after_ph'] !== null ? number_format((float) $sim['after_ph'], 1) : 'N/A' }}
-                        <span class="sim-delta">({{ $phDeltaSign }}{{ number_format((float) ($sim['ph_delta'] ?? 0), 2) }})</span>
-                    </b>
+                    @if($sim['before_ph'] !== null && $sim['after_ph'] !== null)
+                        <b>
+                            {{ number_format((float) $sim['before_ph'], 1) }}
+                            &rarr;
+                            {{ number_format((float) $sim['after_ph'], 1) }}
+                            <span class="sim-delta">({{ $phDeltaSign }}{{ number_format((float) ($sim['ph_delta'] ?? 0), 2) }})</span>
+                        </b>
+                    @else
+                        <b>N/A</b>
+                    @endif
                 </div>
                 <div>
                     <small>Estimated Root-Zone EC Shift</small>
-                    <b>
-                        {{ $sim['before_ec'] !== null ? number_format((float) $sim['before_ec'], 2) : 'N/A' }}
-                        &rarr;
-                        {{ $sim['after_ec'] !== null ? number_format((float) $sim['after_ec'], 2) : 'N/A' }} mS/cm
-                        <span class="sim-delta">({{ $ecDeltaSign }}{{ number_format((float) ($sim['ec_delta'] ?? 0), 2) }})</span>
-                    </b>
+                    @if($sim['before_ec'] !== null && $sim['after_ec'] !== null)
+                        <b>
+                            {{ number_format((float) $sim['before_ec'], 2) }}
+                            &rarr;
+                            {{ number_format((float) $sim['after_ec'], 2) }} mS/cm
+                            <span class="sim-delta">({{ $ecDeltaSign }}{{ number_format((float) ($sim['ec_delta'] ?? 0), 2) }})</span>
+                        </b>
+                    @else
+                        <b>N/A</b>
+                    @endif
                 </div>
                 <div class="sim-mechanism">
                     <small>Modeled soil chemistry response</small>
@@ -782,31 +790,7 @@
             <span><small>Recorded</small><b>{{ $sample->collected_at->format('M d, Y · g:i A') }}</b></span>
             <span><small>Soil profile</small><b>{{ $sample->soil_type ?? 'Loamy (Default)' }}</b></span>
             <span><small>Calibration</small><b>{{ $phCalibration }} · {{ $moistureCalibration }}</b></span>
-            <span><small>Operator</small><b>{{ $sample->operator_name ?? ($currentUser?->name ?? 'Juan Dela Cruz') }}</b></span>
+            <span><small>Operator</small><b>{{ $sample->operator_name ?? ($currentUser?->name ?? 'Workspace Operator') }}</b></span>
         </div>
     </section>
 @endsection
-
-@push('scripts')
-<script>
-    document.addEventListener('DOMContentLoaded', function () {
-        const fertForm = document.getElementById('refreshFertilizerForm');
-        const fertBtn = document.getElementById('recalculateFertilizerBtn');
-        if (fertForm && fertBtn) {
-            fertForm.addEventListener('submit', function () {
-                fertBtn.disabled = true;
-                fertBtn.textContent = 'Recalculating...';
-            });
-        }
-
-        const cropForm = document.getElementById('refreshCropForm');
-        const cropBtn = document.getElementById('recalculateCropBtn');
-        if (cropForm && cropBtn) {
-            cropForm.addEventListener('submit', function () {
-                cropBtn.disabled = true;
-                cropBtn.textContent = 'Recalculating...';
-            });
-        }
-    });
-</script>
-@endpush

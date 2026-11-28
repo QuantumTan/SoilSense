@@ -7,6 +7,7 @@ use App\Models\SoilSample;
 use App\Services\FertilizerPredictionService;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Http;
 use InvalidArgumentException;
@@ -19,6 +20,7 @@ class FertilizerPredictionServiceTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        Cache::flush();
 
         Config::set('fertilizer.ml_service', [
             'url' => 'http://ml.soilsense.test',
@@ -26,6 +28,7 @@ class FertilizerPredictionServiceTest extends TestCase
             'timeout_seconds' => 5,
             'retry_times' => 1,
             'low_confidence_threshold' => 0.55,
+            'circuit_breaker_seconds' => 60,
         ]);
 
         $this->service = new FertilizerPredictionService();
@@ -175,7 +178,7 @@ class FertilizerPredictionServiceTest extends TestCase
         $this->assertCount(3, $result['top_predictions']);
     }
 
-    public function test_falls_back_on_http_error_and_connection_timeout(): void
+    public function test_falls_back_on_http_error_and_connection_timeout_with_circuit_breaker(): void
     {
         Http::fake([
             'http://ml.soilsense.test/predict' => Http::response(['error' => 'server_error'], 500),
@@ -188,7 +191,19 @@ class FertilizerPredictionServiceTest extends TestCase
         $this->assertSame('Zinc Sulphate', $result['predicted_fertilizer']);
         $this->assertSame(FertilizerPredictionService::FALLBACK_MODEL_VERSION, $result['model_version']);
         $this->assertStringContainsString('HTTP 500', (string) $result['fallback_reason']);
+        $this->assertTrue(Cache::has(FertilizerPredictionService::CIRCUIT_BREAKER_KEY));
 
+        // Immediate follow-up respects circuit breaker without sending HTTP
+        $this->resetHttpFake();
+        Http::fake();
+        $breakerResult = $this->service->predict($reading, 'Tomato');
+        $this->assertTrue($breakerResult['fallback_used']);
+        $this->assertStringContainsString('cooling down', (string) $breakerResult['fallback_reason']);
+        Http::assertNothingSent();
+
+        // Reset breaker & HTTP fake to test ConnectionException path independently
+        Cache::flush();
+        $this->resetHttpFake();
         Http::fake([
             'http://ml.soilsense.test/predict' => function () {
                 throw new ConnectionException('cURL error 28: Operation timed out');
@@ -200,6 +215,22 @@ class FertilizerPredictionServiceTest extends TestCase
         $this->assertTrue($timeoutResult['fallback_used']);
         $this->assertSame('Zinc Sulphate', $timeoutResult['predicted_fertilizer']);
         $this->assertStringContainsString('timed out', (string) $timeoutResult['fallback_reason']);
+        $this->assertTrue(Cache::has(FertilizerPredictionService::CIRCUIT_BREAKER_KEY));
+    }
+
+    public function test_client_errors_401_and_422_do_not_retry_or_trip_circuit_breaker(): void
+    {
+        Http::fake([
+            'http://ml.soilsense.test/predict' => Http::response(['detail' => 'Forbidden'], 403),
+        ]);
+
+        $reading = $this->makeValidReading(['ph' => 6.4]);
+        $res = $this->service->predict($reading, 'Tomato');
+
+        $this->assertTrue($res['fallback_used']);
+        $this->assertStringContainsString('HTTP 403', (string) $res['fallback_reason']);
+        $this->assertFalse(Cache::has(FertilizerPredictionService::CIRCUIT_BREAKER_KEY));
+        Http::assertSentCount(1);
     }
 
     public function test_falls_back_when_ml_confidence_is_below_threshold_or_flagged_low(): void

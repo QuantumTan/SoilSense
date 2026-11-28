@@ -18,20 +18,24 @@ trait ResolvesFieldCoordinates
         array $config
     ): array {
         if ($this->areValidCoordinates($latitude, $longitude)) {
+            $locationLabel = trim((string) ($sample?->location ?? ''));
+
             return [
                 (float) $latitude,
                 (float) $longitude,
                 'sample',
-                $sample?->location ?: sprintf('%.4f, %.4f', $latitude, $longitude),
+                $locationLabel !== '' ? $locationLabel : sprintf('%.4f, %.4f', $latitude, $longitude),
             ];
         }
 
         if ($sample !== null && $this->areValidCoordinates($sample->latitude, $sample->longitude)) {
+            $locationLabel = trim((string) ($sample->location ?? ''));
+
             return [
                 (float) $sample->latitude,
                 (float) $sample->longitude,
                 'sample',
-                $sample->location ?: sprintf('%.4f, %.4f', $sample->latitude, $sample->longitude),
+                $locationLabel !== '' ? $locationLabel : sprintf('%.4f, %.4f', $sample->latitude, $sample->longitude),
             ];
         }
 

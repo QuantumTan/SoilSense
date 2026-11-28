@@ -2,14 +2,16 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\SoilSample;
 use App\Services\CropRecommendationService;
 use App\Services\FertilizerRecommendationService;
 use App\Services\GeocodingService;
+use App\Models\SoilSample;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
+use Symfony\Component\HttpFoundation\Response;
 
 class LocationController extends Controller
 {
@@ -31,14 +33,25 @@ class LocationController extends Controller
             return response()->json([
                 'message' => $validator->errors()->first(),
                 'errors' => $validator->errors(),
-            ], 422);
+            ], Response::HTTP_UNPROCESSABLE_ENTITY);
         }
 
         $validated = $validator->validated();
         $limit = isset($validated['limit']) ? (int) $validated['limit'] : 6;
 
+        $outcome = $this->geocodingService->searchPlacesWithStatus((string) $validated['q'], $limit);
+
+        if (!empty($outcome['degraded'])) {
+            return response()->json([
+                'results' => [],
+                'degraded' => true,
+                'message' => $outcome['error'] ?? 'Location search unavailable. Enter coordinates manually or retry shortly.',
+            ], Response::HTTP_SERVICE_UNAVAILABLE);
+        }
+
         return response()->json([
-            'results' => $this->geocodingService->searchPlaces((string) $validated['q'], $limit),
+            'results' => $outcome['results'] ?? [],
+            'degraded' => false,
         ]);
     }
 
@@ -56,7 +69,7 @@ class LocationController extends Controller
             return response()->json([
                 'message' => $validator->errors()->first(),
                 'errors' => $validator->errors(),
-            ], 422);
+            ], Response::HTTP_UNPROCESSABLE_ENTITY);
         }
 
         $validated = $validator->validated();
@@ -70,13 +83,15 @@ class LocationController extends Controller
     }
 
     /**
-     * Update coordinates/location on a SoilSample from /crops and refresh both 30-day climate and 72h Rain Guard.
+     * Update coordinates/location on an owned SoilSample from /crops and refresh both 30-day climate and 72h Rain Guard.
      */
     public function updateLatestLocation(
         Request $request,
         CropRecommendationService $cropRecommendationService,
         FertilizerRecommendationService $fertilizerRecommendationService
     ): RedirectResponse {
+        $user = $request->user();
+
         $validated = $request->validate([
             'sample_code' => ['nullable', 'string', 'max:64'],
             'location' => ['nullable', 'string', 'max:255'],
@@ -90,9 +105,11 @@ class LocationController extends Controller
         ];
 
         $sampleCode = isset($validated['sample_code']) ? trim((string) $validated['sample_code']) : '';
+        $baseQuery = SoilSample::with($relations)->where('user_id', $user->id);
+
         $sample = $sampleCode !== ''
-            ? SoilSample::with($relations)->where('sample_code', $sampleCode)->first()
-            : SoilSample::with($relations)->latest('collected_at')->first();
+            ? (clone $baseQuery)->where('sample_code', $sampleCode)->first()
+            : (clone $baseQuery)->latest('collected_at')->first();
 
         if (!$sample) {
             return redirect()
@@ -111,6 +128,7 @@ class LocationController extends Controller
         }
 
         $sample->update($updates);
+        $locationLabel = $sample->location ?: sprintf('%.4f, %.4f', $sample->latitude, $sample->longitude);
 
         $reading = $sample->latestReading;
         $hasUsableTelemetry = $reading && (
@@ -120,27 +138,72 @@ class LocationController extends Controller
             || $reading->ec !== null
         );
 
-        if ($hasUsableTelemetry) {
-            try {
-                $cropRecommendationService->recommend($sample, $reading, $sample->latestAssessment);
-            } catch (\Throwable $e) {
-                // Keep location persistence and Rain Guard refresh succeeding if climate/ML fails unexpectedly
-            }
-
-            try {
-                $existingCrop = $reading->latestFertilizerRecommendation?->crop;
-                $fertilizerRecommendationService->recommend(
-                    $sample,
-                    $reading,
-                    $sample->latestAssessment,
-                    $existingCrop
+        if (!$hasUsableTelemetry) {
+            return redirect()
+                ->route('crops')
+                ->with(
+                    'status',
+                    sprintf(
+                        'Farm location updated to %s (%.4f, %.4f) for %s. Add soil sensor telemetry to sync climate and Rain Guard recommendations.',
+                        $locationLabel,
+                        $sample->latitude,
+                        $sample->longitude,
+                        $sample->sample_code
+                    )
                 );
-            } catch (\Throwable $e) {
-                // Keep location persistence succeeding if fertilizer/Rain Guard service fails unexpectedly
-            }
         }
 
-        $locationLabel = $sample->location ?: sprintf('%.4f, %.4f', $sample->latitude, $sample->longitude);
+        $existingCrop = $reading->latestFertilizerRecommendation?->crop;
+        $enrichment = SoilSenseController::enrichSampleWithRecommendations(
+            $sample,
+            $reading,
+            $sample->latestAssessment,
+            $fertilizerRecommendationService,
+            $cropRecommendationService,
+            runFertilizer: true,
+            runCrop: true,
+            cropOverride: $existingCrop
+        );
+
+        $cropRec = $enrichment['crop'];
+        $fertRec = $enrichment['fertilizer'];
+        $cropFailed = $enrichment['crop_error'] !== null;
+        $fertFailed = $enrichment['fertilizer_error'] !== null;
+
+        if ($cropFailed && $fertFailed) {
+            return redirect()
+                ->route('crops')
+                ->with(
+                    'error',
+                    sprintf(
+                        'Farm location saved to %s (%.4f, %.4f) for %s, but climate and Rain Guard weather sync failed. Please retry shortly.',
+                        $locationLabel,
+                        $sample->latitude,
+                        $sample->longitude,
+                        $sample->sample_code
+                    )
+                );
+        }
+
+        $usedFallback = $cropFailed
+            || $fertFailed
+            || (bool) ($cropRec?->climate_context['api_failed'] ?? false)
+            || (bool) ($fertRec?->rain_advisory['api_failed'] ?? false);
+
+        if ($usedFallback) {
+            return redirect()
+                ->route('crops')
+                ->with(
+                    'status',
+                    sprintf(
+                        'Farm location updated to %s (%.4f, %.4f) for %s using fallback weather/climate estimates (live upstream unavailable).',
+                        $locationLabel,
+                        $sample->latitude,
+                        $sample->longitude,
+                        $sample->sample_code
+                    )
+                );
+        }
 
         return redirect()
             ->route('crops')

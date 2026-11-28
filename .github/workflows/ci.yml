@@ -1,0 +1,84 @@
+name: SoilSense CI
+
+on:
+  push:
+    branches: [main, feat/mobile-api]
+  pull_request:
+    branches: [main, feat/mobile-api]
+
+jobs:
+  laravel:
+    name: Laravel Backend, Security Audit & Frontend Build/Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup PHP 8.2
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: mbstring, xml, ctype, json, curl, pdo_sqlite, gd, zip
+          coverage: none
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install Composer dependencies
+        run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Validate composer.json and audit production PHP dependencies
+        run: |
+          composer validate --strict
+          composer audit --no-dev
+
+      - name: Install Node dependencies, build Vite bundle, and run Vitest
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+          npm test
+
+      - name: Prepare test environment and SQLite database
+        run: |
+          cp .env.example .env
+          php artisan key:generate
+          touch database/database.sqlite
+          php artisan storage:link
+
+      - name: Run PHPUnit test suite
+        run: php artisan test --stop-on-failure
+
+  ml-service:
+    name: FastAPI ML Microservice & Artifact Tests
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: ml-service
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+          cache-dependency-path: ml-service/requirements*.txt
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          if [ -f requirements-dev.txt ]; then
+            pip install -r requirements-dev.txt
+          else
+            pip install -r requirements.txt
+          fi
+
+      - name: Run pytest suite
+        run: pytest -v tests

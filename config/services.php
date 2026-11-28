@@ -35,4 +35,10 @@ return [
         ],
     ],
 
+    'geocoding' => [
+        'open_meteo_url' => env('OPEN_METEO_GEOCODING_URL', 'https://geocoding-api.open-meteo.com/v1/search'),
+        'nominatim_url' => env('NOMINATIM_REVERSE_URL', 'https://nominatim.openstreetmap.org/reverse'),
+        'user_agent' => env('NOMINATIM_USER_AGENT', 'SoilSense-IoT-Research/1.0 (contact@example.edu.ph)'),
+    ],
+
 ];
