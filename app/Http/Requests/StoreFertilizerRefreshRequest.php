@@ -16,6 +16,7 @@ class StoreFertilizerRefreshRequest extends FormRequest
         return [
             'crop' => ['nullable', 'string', 'max:100'],
             'soil_type' => ['nullable', 'string', 'in:Sandy,Silt,Loamy,Clay'],
+            'location' => ['nullable', 'string', 'max:255'],
             'latitude' => ['nullable', 'numeric', 'between:-90,90'],
             'longitude' => ['nullable', 'numeric', 'between:-180,180'],
         ];

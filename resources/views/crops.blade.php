@@ -16,6 +16,30 @@
         <button type="button" class="btn btn-secondary" id="compareCountBtn" disabled>Compare crops (0/3)</button>
     </div>
 
+    @if(session('status'))
+        <div class="notice success" role="status">
+            <x-icon name="check" />
+            <div>
+                <b>Location and weather updated</b>
+                <span>{{ session('status') }}</span>
+            </div>
+        </div>
+    @endif
+
+    @if($errors->any())
+        <div class="notice error" role="alert">
+            <x-icon name="warning" />
+            <div>
+                <b>Please review the field location input:</b>
+                <ul>
+                    @foreach($errors->all() as $error)
+                        <li>{{ $error }}</li>
+                    @endforeach
+                </ul>
+            </div>
+        </div>
+    @endif
+
     <!-- Evidence Methodology Notice -->
     <div class="notice evidence">
         <x-icon name="flask" />
@@ -25,6 +49,150 @@
         </div>
         <a href="#scoringMethodology">View scoring method</a>
     </div>
+
+    @if($latestSample)
+        @php
+            $rainAdv = isset($latestRainAdvisory) && is_array($latestRainAdvisory) ? $latestRainAdvisory : null;
+            $resolvedLocation = $latestSample->location
+                ?: ($rainAdv['location_label'] ?? 'Laguna, PH (Default)');
+            $hasSavedCoords = $latestSample->latitude !== null && $latestSample->longitude !== null;
+            $rainStatus = $rainAdv['status'] ?? 'manual_check';
+            $rainApiFailed = (bool) ($rainAdv['api_failed'] ?? false);
+
+            if ($rainAdv && $rainStatus === 'proceed' && !$rainApiFailed) {
+                $rainTone = 'green';
+                $rainLabel = 'Proceed';
+            } elseif ($rainAdv && $rainStatus === 'delay' && !$rainApiFailed) {
+                $rainTone = 'red';
+                $rainLabel = 'Delay Application';
+            } else {
+                $rainTone = 'amber';
+                $rainLabel = 'Manual Check';
+            }
+
+            $cropsLocationAction = \Illuminate\Support\Facades\Route::has('crops.location.update')
+                ? route('crops.location.update')
+                : url('/crops/location');
+        @endphp
+        <section class="card weather-location-bar" id="cropsLocationWeatherBar" aria-label="Field location and 72-hour weather outlook">
+            <div class="weather-location-main">
+                <div class="weather-location-info">
+                    <span class="section-kicker">Field location &amp; 72h Rain Guard ({{ $latestSample->sample_code }})</span>
+                    <div class="weather-location-title">
+                        <x-icon name="map" :size="17" />
+                        <h2>{{ $resolvedLocation }}</h2>
+                        @if($hasSavedCoords)
+                            <span class="weather-location-coords">
+                                {{ number_format((float) $latestSample->latitude, 4) }}, {{ number_format((float) $latestSample->longitude, 4) }}
+                            </span>
+                            <x-badge tone="green" :dot="false">Saved GPS</x-badge>
+                        @else
+                            <x-badge tone="amber" :dot="false">Default Laguna coordinates</x-badge>
+                        @endif
+                    </div>
+                    @if($rainAdv && !empty($rainAdv['message']))
+                        <p class="weather-location-note">{{ $rainAdv['message'] }}</p>
+                    @elseif(!$hasSavedCoords)
+                        <p class="weather-location-note">Using default Laguna, PH coordinates until you save a farm location for this sample.</p>
+                    @endif
+                </div>
+
+                <div class="weather-pills">
+                    @if($rainAdv)
+                        <x-badge :tone="$rainTone">{{ $rainLabel }}</x-badge>
+                        @if(isset($rainAdv['precipitation_sum_mm']))
+                            <span class="weather-pill">
+                                <x-icon name="droplet" :size="14" />
+                                <b>{{ number_format((float) $rainAdv['precipitation_sum_mm'], 1) }} mm</b>
+                                <span>72h rain</span>
+                            </span>
+                        @endif
+                        @if(isset($rainAdv['max_precipitation_probability']))
+                            <span class="weather-pill">
+                                <b>{{ (int) round((float) $rainAdv['max_precipitation_probability']) }}%</b>
+                                <span>max rain prob.</span>
+                            </span>
+                        @endif
+                    @else
+                        <x-badge tone="amber">Manual Check</x-badge>
+                        <span class="weather-pill">
+                            <span>72h forecast updates when location is saved</span>
+                        </span>
+                    @endif
+                </div>
+            </div>
+
+            <details class="locator-drawer" {{ $errors->hasAny(['latitude', 'longitude', 'location', 'sample_code']) ? 'open' : '' }}>
+                <summary>
+                    <span>Change or auto-locate farm</span>
+                    <x-icon name="chevron" :size="15" />
+                </summary>
+                <form method="POST" action="{{ $cropsLocationAction }}" id="cropsLocationForm">
+                    @csrf
+                    <input type="hidden" name="sample_code" value="{{ $latestSample->sample_code }}">
+
+                    <x-farm-locator
+                        latInputId="cropsLocLat"
+                        lonInputId="cropsLocLon"
+                        locationInputId="cropsLocName"
+                        :initialLat="old('latitude', $latestSample->latitude)"
+                        :initialLon="old('longitude', $latestSample->longitude)"
+                        :initialLocation="old('location', $latestSample->location)"
+                        :compact="true"
+                    />
+
+                    <div class="locator-drawer-fields">
+                        <label>
+                            <span>Farm or place name</span>
+                            <input
+                                type="text"
+                                name="location"
+                                id="cropsLocName"
+                                value="{{ old('location', $latestSample->location) }}"
+                                placeholder="e.g. Los Banos, Laguna, Philippines"
+                            >
+                            @error('location') <span class="field-error">{{ $message }}</span> @enderror
+                        </label>
+                        <label>
+                            <span>Latitude <span class="required-mark">*</span></span>
+                            <input
+                                type="number"
+                                step="0.0001"
+                                name="latitude"
+                                id="cropsLocLat"
+                                min="-90"
+                                max="90"
+                                required
+                                value="{{ old('latitude', $latestSample->latitude) }}"
+                                placeholder="14.1699"
+                            >
+                            @error('latitude') <span class="field-error">{{ $message }}</span> @enderror
+                        </label>
+                        <label>
+                            <span>Longitude <span class="required-mark">*</span></span>
+                            <input
+                                type="number"
+                                step="0.0001"
+                                name="longitude"
+                                id="cropsLocLon"
+                                min="-180"
+                                max="180"
+                                required
+                                value="{{ old('longitude', $latestSample->longitude) }}"
+                                placeholder="121.2441"
+                            >
+                            @error('longitude') <span class="field-error">{{ $message }}</span> @enderror
+                        </label>
+                    </div>
+
+                    <div class="locator-drawer-actions">
+                        <small>Updates sample {{ $latestSample->sample_code }} coordinates and refreshes 30-day Open-Meteo climate plus 72h Rain Guard.</small>
+                        <button type="submit" class="btn btn-primary" id="saveCropsLocationBtn">Save location &amp; refresh weather</button>
+                    </div>
+                </form>
+            </details>
+        </section>
+    @endif
 
     @if(!empty($latestCropRecommendation))
         @php
@@ -414,6 +582,15 @@
             sortCrops();
             filterCrops();
         });
+
+        const cropsLocationForm = document.getElementById('cropsLocationForm');
+        const saveCropsLocationBtn = document.getElementById('saveCropsLocationBtn');
+        if (cropsLocationForm && saveCropsLocationBtn) {
+            cropsLocationForm.addEventListener('submit', () => {
+                saveCropsLocationBtn.disabled = true;
+                saveCropsLocationBtn.textContent = 'Updating location & weather...';
+            });
+        }
     });
 </script>
 @endpush

@@ -352,6 +352,9 @@ class SoilSenseController extends Controller
                     $sampleUpdates[$field] = $validated[$field];
                 }
             }
+            if (array_key_exists('location', $validated) && $validated['location'] !== null && trim((string) $validated['location']) !== '') {
+                $sampleUpdates['location'] = trim((string) $validated['location']);
+            }
             if ($sampleUpdates !== []) {
                 $sample->update($sampleUpdates);
             }
@@ -374,16 +377,21 @@ class SoilSenseController extends Controller
     public function refreshCropRecommendation(
         Request $request,
         string $id,
-        CropRecommendationService $cropRecommendationService
+        CropRecommendationService $cropRecommendationService,
+        FertilizerRecommendationService $fertilizerService
     ) {
         $validated = $request->validate([
+            'location' => ['nullable', 'string', 'max:255'],
             'latitude' => ['nullable', 'numeric', 'between:-90,90'],
             'longitude' => ['nullable', 'numeric', 'between:-180,180'],
         ]);
 
         $sample = SoilSample::where('sample_code', $id)
             ->orWhere('id', is_numeric($id) ? (int) $id : 0)
-            ->with(['latestReading', 'latestAssessment.cropEvaluations.crop'])
+            ->with([
+                'latestReading.latestFertilizerRecommendation',
+                'latestAssessment.cropEvaluations.crop',
+            ])
             ->firstOrFail();
 
         $reading = $sample->latestReading;
@@ -395,19 +403,34 @@ class SoilSenseController extends Controller
                 ->withErrors(['crop_telemetry' => 'At least one soil sensor measurement (pH, moisture, temperature, or EC) is required to recalculate a crop ML recommendation.']);
         }
 
-        DB::transaction(function () use ($sample, $reading, $validated, $cropRecommendationService) {
-            $sampleUpdates = [];
-            foreach (['latitude', 'longitude'] as $field) {
-                if (array_key_exists($field, $validated) && $validated[$field] !== null) {
-                    $sampleUpdates[$field] = $validated[$field];
-                }
+        $sampleUpdates = [];
+        foreach (['latitude', 'longitude'] as $field) {
+            if (array_key_exists($field, $validated) && $validated[$field] !== null) {
+                $sampleUpdates[$field] = $validated[$field];
             }
-            if ($sampleUpdates !== []) {
-                $sample->update($sampleUpdates);
-            }
+        }
+        if (array_key_exists('location', $validated) && $validated['location'] !== null && trim((string) $validated['location']) !== '') {
+            $sampleUpdates['location'] = trim((string) $validated['location']);
+        }
+        if ($sampleUpdates !== []) {
+            $sample->update($sampleUpdates);
+        }
 
-            $cropRecommendationService->recommend($sample, $reading, $sample->latestAssessment);
-        });
+        $cropRecommendationService->recommend($sample, $reading, $sample->latestAssessment);
+
+        $existingFertilizer = $reading->latestFertilizerRecommendation;
+        if ($existingFertilizer !== null) {
+            try {
+                $fertilizerService->recommend(
+                    $sample,
+                    $reading,
+                    $sample->latestAssessment,
+                    $existingFertilizer->crop
+                );
+            } catch (\Throwable $e) {
+                // Keep crop recommendation refresh succeeding even if Rain Guard sync fails unexpectedly
+            }
+        }
 
         return redirect()->route('report', ['id' => $sample->sample_code])
             ->with('success', "ML crop & climate recommendation recalculated for {$sample->sample_code}.");
@@ -420,11 +443,13 @@ class SoilSenseController extends Controller
     {
         $latestSample = SoilSample::with([
             'latestReading.latestCropRecommendation',
+            'latestReading.latestFertilizerRecommendation',
             'latestAssessment.cropEvaluations',
         ])->latest('collected_at')->first();
         $latestReading = $latestSample?->latestReading;
         $latestAssessment = $latestSample?->latestAssessment;
         $latestCropRecommendation = $latestReading?->latestCropRecommendation;
+        $latestRainAdvisory = $latestReading?->latestFertilizerRecommendation?->rain_advisory;
         $query = CropProfile::with('requirements');
 
         if ($request->filled('category') && $request->category !== 'All') {
@@ -514,6 +539,7 @@ class SoilSenseController extends Controller
             'bestSuitableCount' => $bestSuitableCount,
             'latestSample' => $latestSample,
             'latestCropRecommendation' => $latestCropRecommendation,
+            'latestRainAdvisory' => $latestRainAdvisory,
             'usableParams' => $usableParams,
             'incompleteParams' => max(0, $totalParams - $usableParams),
         ]);

@@ -105,7 +105,15 @@
                         <x-badge tone="gray" :dot="false">Optional</x-badge>
                     </div>
                     <p>Specify soil texture and GPS coordinates to localize Open-Meteo climate and refine fertilizer &amp; crop recommendations (defaults to Laguna, PH when left blank).</p>
-                    <div class="form-grid" style="margin-top: 8px;">
+                    <x-farm-locator
+                        latInputId="sampleLatitude"
+                        lonInputId="sampleLongitude"
+                        locationInputId="sampleLocation"
+                        :initialLat="old('latitude')"
+                        :initialLon="old('longitude')"
+                        :initialLocation="old('location')"
+                    />
+                    <div class="form-grid" style="margin-top: 12px;">
                         <label class="full">
                             <span>Soil type</span>
                             <select name="soil_type" id="sampleSoilType">

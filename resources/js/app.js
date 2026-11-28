@@ -1,4 +1,5 @@
 import './bootstrap';
+import { initFarmLocators } from './farm-locator';
 
 async function loadChartConstructor() {
     if (window.Chart) return window.Chart;
@@ -64,6 +65,8 @@ window.SoilSenseUI = {
 };
 
 document.addEventListener('DOMContentLoaded', async () => {
+    initFarmLocators();
+
     // App Sidebar Mobile Drawer with focus management & Escape close
     const sidebar = document.getElementById('appSidebar');
     const overlay = document.getElementById('sidebarOverlay');

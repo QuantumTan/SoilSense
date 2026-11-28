@@ -186,7 +186,7 @@
         @if($cropMl)
             @if($cropClimate)
                 <div class="climate-strip">
-                    <span><x-icon name="location" :size="14" /> <b>{{ $cropClimate['location_label'] ?? 'Laguna, PH (Default)' }}</b> ({{ ($cropClimate['coordinate_source'] ?? 'default') === 'sample' ? 'GPS' : 'Default location' }})</span>
+                    <span><x-icon name="map" :size="14" /> <b>{{ $cropClimate['location_label'] ?? 'Laguna, PH (Default)' }}</b> ({{ ($cropClimate['coordinate_source'] ?? 'default') === 'sample' ? 'GPS' : 'Default location' }})</span>
                     <span><b>{{ number_format((float) ($cropClimate['mean_air_temp_c'] ?? 0), 1) }} °C</b> seasonal air avg</span>
                     <span><b>{{ number_format((float) ($cropClimate['mean_humidity_pct'] ?? 0), 0) }}%</b> humidity</span>
                     <span><b>{{ number_format((float) ($cropClimate['seasonal_rainfall_mm'] ?? 0), 1) }} mm</b> 30-day seasonal rain</span>
@@ -245,21 +245,39 @@
                 @endif
             </div>
 
-            <details class="fert-recalc-details" {{ $errors->hasAny(['crop_telemetry']) ? 'open' : '' }}>
+            <details class="fert-recalc-details" {{ $errors->hasAny(['crop_telemetry', 'location', 'latitude', 'longitude']) ? 'open' : '' }}>
                 <summary>
                     <span>Update Field Coordinates &amp; Recalculate Crop ML + Climate</span>
                     <x-icon name="chevron" :size="15" />
                 </summary>
                 <form method="POST" action="{{ route('report.crop.refresh', ['id' => $sample->sample_code]) }}" id="refreshCropForm">
                     @csrf
+                    <div class="locator-form-block">
+                        <x-farm-locator
+                            latInputId="cropRefreshLat"
+                            lonInputId="cropRefreshLon"
+                            locationInputId="cropRefreshLocation"
+                            :initialLat="old('latitude', $sample->latitude)"
+                            :initialLon="old('longitude', $sample->longitude)"
+                            :initialLocation="old('location', $sample->location)"
+                            :compact="true"
+                        />
+                    </div>
                     <div class="fert-form-grid">
+                        <label class="full">
+                            <span>Farm or testing location (optional)</span>
+                            <input type="text" name="location" id="cropRefreshLocation" value="{{ old('location', $sample->location) }}" placeholder="e.g. Los Banos, Laguna, Philippines">
+                            @error('location') <span class="field-error">{{ $message }}</span> @enderror
+                        </label>
                         <label>
                             <span>Latitude (optional)</span>
-                            <input type="number" step="0.0001" name="latitude" min="-90" max="90" value="{{ old('latitude', $sample->latitude) }}" placeholder="14.1699">
+                            <input type="number" step="0.0001" name="latitude" id="cropRefreshLat" min="-90" max="90" value="{{ old('latitude', $sample->latitude) }}" placeholder="14.1699">
+                            @error('latitude') <span class="field-error">{{ $message }}</span> @enderror
                         </label>
                         <label>
                             <span>Longitude (optional)</span>
-                            <input type="number" step="0.0001" name="longitude" min="-180" max="180" value="{{ old('longitude', $sample->longitude) }}" placeholder="121.2441">
+                            <input type="number" step="0.0001" name="longitude" id="cropRefreshLon" min="-180" max="180" value="{{ old('longitude', $sample->longitude) }}" placeholder="121.2441">
+                            @error('longitude') <span class="field-error">{{ $message }}</span> @enderror
                         </label>
                     </div>
                     <div class="fert-form-actions">
@@ -491,9 +509,9 @@
             </div>
 
             <!-- Compact Crop & Soil Type Recalculation Form -->
-            <details class="fert-recalc-details" {{ $errors->hasAny(['soil_type', 'crop', 'latitude', 'longitude', 'telemetry']) ? 'open' : '' }}>
+            <details class="fert-recalc-details" {{ $errors->hasAny(['soil_type', 'crop', 'location', 'latitude', 'longitude', 'telemetry']) ? 'open' : '' }}>
                 <summary>
-                    <span>Adjust Crop or Soil Type &amp; Recalculate Recommendation</span>
+                    <span>Adjust Crop, Soil Type, or Field Location &amp; Recalculate Recommendation</span>
                     <x-icon name="chevron" :size="15" />
                 </summary>
 
@@ -519,6 +537,34 @@
                                 @endforeach
                             </select>
                             @error('soil_type') <span class="field-error">{{ $message }}</span> @enderror
+                        </label>
+                    </div>
+                    <div class="locator-form-block">
+                        <x-farm-locator
+                            latInputId="fertRefreshLat"
+                            lonInputId="fertRefreshLon"
+                            locationInputId="fertRefreshLocation"
+                            :initialLat="old('latitude', $sample->latitude)"
+                            :initialLon="old('longitude', $sample->longitude)"
+                            :initialLocation="old('location', $sample->location)"
+                            :compact="true"
+                        />
+                    </div>
+                    <div class="fert-form-grid">
+                        <label class="full">
+                            <span>Farm or testing location (optional)</span>
+                            <input type="text" name="location" id="fertRefreshLocation" value="{{ old('location', $sample->location) }}" placeholder="e.g. Los Banos, Laguna, Philippines">
+                            @error('location') <span class="field-error">{{ $message }}</span> @enderror
+                        </label>
+                        <label>
+                            <span>Latitude for 72h Rain Guard (optional)</span>
+                            <input type="number" step="0.0001" name="latitude" id="fertRefreshLat" min="-90" max="90" value="{{ old('latitude', $sample->latitude) }}" placeholder="14.1699">
+                            @error('latitude') <span class="field-error">{{ $message }}</span> @enderror
+                        </label>
+                        <label>
+                            <span>Longitude for 72h Rain Guard (optional)</span>
+                            <input type="number" step="0.0001" name="longitude" id="fertRefreshLon" min="-180" max="180" value="{{ old('longitude', $sample->longitude) }}" placeholder="121.2441">
+                            @error('longitude') <span class="field-error">{{ $message }}</span> @enderror
                         </label>
                     </div>
                     <div class="fert-form-actions">
@@ -744,12 +790,21 @@
 @push('scripts')
 <script>
     document.addEventListener('DOMContentLoaded', function () {
-        const form = document.getElementById('refreshFertilizerForm');
-        const btn = document.getElementById('recalculateFertilizerBtn');
-        if (form && btn) {
-            form.addEventListener('submit', function () {
-                btn.disabled = true;
-                btn.textContent = 'Recalculating...';
+        const fertForm = document.getElementById('refreshFertilizerForm');
+        const fertBtn = document.getElementById('recalculateFertilizerBtn');
+        if (fertForm && fertBtn) {
+            fertForm.addEventListener('submit', function () {
+                fertBtn.disabled = true;
+                fertBtn.textContent = 'Recalculating...';
+            });
+        }
+
+        const cropForm = document.getElementById('refreshCropForm');
+        const cropBtn = document.getElementById('recalculateCropBtn');
+        if (cropForm && cropBtn) {
+            cropForm.addEventListener('submit', function () {
+                cropBtn.disabled = true;
+                cropBtn.textContent = 'Recalculating...';
             });
         }
     });

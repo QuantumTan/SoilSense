@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\LocationController;
 use App\Http\Controllers\SettingsController;
 use App\Http\Controllers\SoilSenseController;
 use Illuminate\Support\Facades\Route;
@@ -14,7 +15,14 @@ Route::get('/', [SoilSenseController::class, 'landing'])->name('landing');
 Route::get('/dashboard', [SoilSenseController::class, 'dashboard'])->name('dashboard');
 Route::get('/analysis', [SoilSenseController::class, 'analysis'])->name('analysis');
 Route::post('/analysis', [SoilSenseController::class, 'storeSample'])->name('sample.store');
+Route::get('/locations/search', [LocationController::class, 'search'])
+    ->middleware('throttle:30,1')
+    ->name('locations.search');
+Route::get('/locations/reverse', [LocationController::class, 'reverse'])
+    ->middleware('throttle:30,1')
+    ->name('locations.reverse');
 Route::get('/crops', [SoilSenseController::class, 'crops'])->name('crops');
+Route::post('/crops/location', [LocationController::class, 'updateLatestLocation'])->name('crops.location.update');
 Route::get('/crops/{name}', [SoilSenseController::class, 'cropDetail'])->name('crop.detail');
 Route::get('/report/{id?}', [SoilSenseController::class, 'report'])->name('report');
 Route::post('/report/{id}/fertilizer', [SoilSenseController::class, 'refreshFertilizer'])->name('report.fertilizer.refresh');
