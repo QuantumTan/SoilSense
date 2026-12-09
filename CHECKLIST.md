@@ -31,7 +31,7 @@
 - [x] `FertilizerPredictionService` & `FertilizerDosageCalculator` (40-crop FAO/DA-BAR targets, split schedules, 4-sensor fallback)
 - [x] `RainGuardService` (72h Open-Meteo forecast windowing, coordinate-safe cache)
 - [x] `CropPredictionService`, `CropRecommendationService` & `SeasonalClimateService` (30-day archive climate + FAO guardrails)
-- [x] `PostFertilizerCropSimulator` (short-term pH/EC chemistry response & unlocked crop outlook)
+- [x] `PostFertilizerCropSimulator` (short-term pH chemistry response & unlocked crop outlook)
 - [x] `GeocodingService` (Open-Meteo Geocoding + Nominatim reverse geocoding)
 - [x] FastAPI `ml-service/` (`/health`, `/predict`, `/model-info`, `/predict-crop`, `/crop-model-info`)
 
@@ -54,7 +54,7 @@
 ---
 
 ## Phase 5: ESP32 Firmware (`firmware/SoilSense_ESP32.ino`)
-- [x] 4-sensor acquisition (`pH`, `Moisture`, `Temperature`, `EC` in `mS/cm`) with fault/rail detection
+- [x] 3-sensor acquisition (`pH`, `Moisture`, `Temperature`) with fault/rail detection
 - [x] WiFi auto-reconnect, hardware watchdog, HTTP timeouts/retries, and TLS Root CA option
 - [x] `firmware/HARDWARE_SETUP_GUIDE.md` updated (excluding tracked CSV bloat)
 

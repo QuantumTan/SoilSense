@@ -104,8 +104,8 @@ class CropPredictionServiceTest extends TestCase
         $this->assertSame(CropPredictionService::FALLBACK_MODEL_VERSION, $res1['model_version']);
         $this->assertNotEmpty($res1['top_predictions'][0]['catalog_crop_name']);
 
-        $missingEc = $this->makeValidReading(['ec' => null]);
-        $res2 = $this->service->predict($missingEc, $this->makeClimate());
+        $missingTemp = $this->makeValidReading(['temperature' => null]);
+        $res2 = $this->service->predict($missingTemp, $this->makeClimate());
         $this->assertTrue($res2['fallback_used']);
         $this->assertNotEmpty($res2['top_predictions']);
 

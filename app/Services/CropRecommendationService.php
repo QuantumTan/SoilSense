@@ -21,7 +21,7 @@ class CropRecommendationService
 
     /**
      * Generate and persist an N-P-K-free ML + Open-Meteo Seasonal Climate crop recommendation,
-     * applying deterministic FAO/EcoCrop physical guardrails for pH, EC, moisture, and soil temperature.
+     * applying deterministic FAO/EcoCrop physical guardrails for pH, moisture, and soil temperature.
      * External HTTP calls run strictly outside DB transactions.
      */
     public function recommend(
@@ -37,12 +37,11 @@ class CropRecommendationService
 
         if (
             $reading->ph === null
-            && $reading->ec === null
             && $reading->moisture === null
             && $reading->temperature === null
         ) {
             throw new InvalidArgumentException(
-                'At least one soil sensor measurement (pH, moisture, temperature, or EC) is required to generate a crop recommendation.'
+                'At least one soil sensor measurement (pH, moisture, or temperature) is required to generate a crop recommendation.'
             );
         }
 
@@ -143,7 +142,6 @@ class CropRecommendationService
             'display_name' => $displayName,
             'min_ph' => $requirement->min_ph ?? ($configSpec['min_ph'] ?? null),
             'max_ph' => $requirement->max_ph ?? ($configSpec['max_ph'] ?? null),
-            'max_ec' => $requirement->max_ec ?? ($configSpec['max_ec'] ?? null),
             'min_moisture' => $requirement->min_moisture ?? ($configSpec['min_moisture'] ?? null),
             'max_moisture' => $requirement->max_moisture ?? ($configSpec['max_moisture'] ?? null),
             'min_temp' => $requirement->min_temperature ?? ($configSpec['min_temp'] ?? null),
@@ -185,20 +183,6 @@ class CropRecommendationService
             }
         } elseif ($reading->ph === null) {
             $cautions[] = 'Soil pH was not measured.';
-        }
-
-        if ($reading->ec !== null && isset($spec['max_ec'])) {
-            $ec = (float) $reading->ec;
-            if ($ec > (float) $spec['max_ec']) {
-                $conflicts[] = sprintf(
-                    'Measured salinity EC %.2f mS/cm exceeds %s max tolerance (%.1f mS/cm).',
-                    $ec,
-                    $cropLabel,
-                    (float) $spec['max_ec']
-                );
-            }
-        } elseif ($reading->ec === null) {
-            $cautions[] = 'Salinity (EC) is not measured.';
         }
 
         if ($isMoistureCalibrated && $reading->moisture !== null) {

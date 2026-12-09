@@ -239,14 +239,6 @@
                         </label>
 
                         <label>
-                            <span>Electrical conductivity (EC) unit</span>
-                            <select name="ec_unit">
-                                <option value="mS/cm" {{ $user->getPreference('ec_unit', 'mS/cm') === 'mS/cm' ? 'selected' : '' }}>Millisiemens per centimeter (mS/cm)</option>
-                                <option value="uS/cm" {{ $user->getPreference('ec_unit', 'mS/cm') === 'uS/cm' ? 'selected' : '' }}>Microsiemens per centimeter (µS/cm)</option>
-                            </select>
-                        </label>
-
-                        <label>
                             <span>Soil pH decimal precision</span>
                             <select name="ph_precision">
                                 <option value="1" {{ $user->getPreference('ph_precision', '1') === '1' ? 'selected' : '' }}>1 decimal place (e.g. 6.4)</option>
@@ -356,10 +348,10 @@
                             <span>Missing data handling policy</span>
                             <select name="missing_data_policy">
                                 <option value="flag_uncalibrated" {{ $user->getPreference('missing_data_policy', 'flag_uncalibrated') === 'flag_uncalibrated' ? 'selected' : '' }}>
-                                    Flag uncalibrated readings (Withhold numeric score for uncalibrated ADC or missing EC) - Recommended
+                                    Flag uncalibrated readings (Withhold numeric score for uncalibrated ADC) - Recommended
                                 </option>
                                 <option value="require_all" {{ $user->getPreference('missing_data_policy', 'flag_uncalibrated') === 'require_all' ? 'selected' : '' }}>
-                                    Require all 4 sensor channels (Strict validation before generating suitability)
+                                    Require all 3 sensor channels (Strict validation before generating suitability)
                                 </option>
                                 <option value="allow_partial" {{ $user->getPreference('missing_data_policy', 'flag_uncalibrated') === 'allow_partial' ? 'selected' : '' }}>
                                     Allow partial evaluation (Assess on pH alone if others unavailable)
@@ -388,7 +380,7 @@
                         <div>
                             <span class="metric-icon tone-green" style="margin-bottom: 12px;"><x-icon name="file" :size="20" /></span>
                             <h3>Soil Samples &amp; Telemetry Log</h3>
-                            <p>Export all registered soil samples, timestamps, 4-sensor measurements, fertilizer recommendations, and Rain Guard advisories.</p>
+                            <p>Export all registered soil samples, timestamps, 3-sensor measurements, fertilizer recommendations, and Rain Guard advisories.</p>
                         </div>
                         <a href="{{ route('settings.export.samples') }}" class="btn btn-primary btn-block">
                             <x-icon name="download" :size="16" />
@@ -497,7 +489,7 @@
                             </tr>
                             <tr>
                                 <th scope="row">Supported Sensors</th>
-                                <td>DFRobot Analog pH Sensor, Capacitive Soil Moisture v2.0, DS18B20 Temp Probe, DFRobot EC Meter</td>
+                                <td>DFRobot Analog pH Sensor, Capacitive Soil Moisture v2.0, DS18B20 Temp Probe</td>
                             </tr>
                             <tr>
                                 <th scope="row">Agronomic References</th>
@@ -505,7 +497,7 @@
                             </tr>
                             <tr>
                                 <th scope="row">Security &amp; Integrity Rules</th>
-                                <td>Uncalibrated readings flagged transparently; Missing EC flags salinity risk without inventing scores; Device tokens hashed via SHA-256.</td>
+                                <td>Uncalibrated readings flagged transparently; Missing channels never invented or defaulted to zero; Device tokens hashed via SHA-256.</td>
                             </tr>
                         </tbody>
                     </table>

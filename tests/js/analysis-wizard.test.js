@@ -9,7 +9,6 @@ function mountAnalysisDom() {
             <input type="hidden" name="moisture" id="formMoisture" value="">
             <input type="hidden" name="moisture_unit" id="formMoistureUnit" value="raw index">
             <input type="hidden" name="temperature" id="formTemp" value="">
-            <input type="hidden" name="ec" id="formEc" value="">
 
             <input type="text" id="sampleName" value="North Plot">
             <input type="date" id="collectionDate" value="2026-11-28">
@@ -34,7 +33,6 @@ function mountAnalysisDom() {
                     <option value="% VWC" selected>Calibrated</option>
                     <option value="raw index">Raw</option>
                 </select>
-                <input type="number" id="manualEc" value="1.4">
             </div>
 
             <input type="checkbox" id="isDemoCheckbox" checked>
@@ -68,7 +66,6 @@ describe('analysis-wizard (AUD-38, AUD-52)', () => {
         const formMoisture = document.getElementById('formMoisture');
         const formMoistureUnit = document.getElementById('formMoistureUnit');
         const formTemp = document.getElementById('formTemp');
-        const formEc = document.getElementById('formEc');
 
         // Switch to Manual -> syncs manual inputs
         tabManual.click();
@@ -76,7 +73,6 @@ describe('analysis-wizard (AUD-38, AUD-52)', () => {
         expect(formMoisture.value).toBe('55');
         expect(formMoistureUnit.value).toBe('% VWC');
         expect(formTemp.value).toBe('26');
-        expect(formEc.value).toBe('1.4');
 
         // Switch back to Live -> clears stale manual inputs
         tabLive.click();
@@ -84,13 +80,11 @@ describe('analysis-wizard (AUD-38, AUD-52)', () => {
         expect(formMoisture.value).toBe('');
         expect(formMoistureUnit.value).toBe('raw index');
         expect(formTemp.value).toBe('');
-        expect(formEc.value).toBe('');
 
         // Start live test -> populates simulated telemetry
         toggleBtn.click();
         expect(toggleBtn.textContent).toBe('Stop test');
         expect(formPh.value).toBe('6.2');
-        expect(formEc.value).toBe('1.15');
 
         // Stop test -> clears simulated telemetry
         toggleBtn.click();
@@ -98,10 +92,9 @@ describe('analysis-wizard (AUD-38, AUD-52)', () => {
         expect(formPh.value).toBe('');
         expect(formMoisture.value).toBe('');
         expect(formTemp.value).toBe('');
-        expect(formEc.value).toBe('');
     });
 
-    it('enforces physical bounds for calibrated moisture, temperature, and EC in readiness checklist', () => {
+    it('enforces physical bounds for calibrated moisture and temperature in readiness checklist', () => {
         const valid = evaluateReadinessState({
             sampleName: 'Plot A',
             collectionDate: '2026-11-28',
@@ -109,7 +102,6 @@ describe('analysis-wizard (AUD-38, AUD-52)', () => {
             moisture: '60',
             moistureUnit: '% VWC',
             temperature: '26',
-            ec: '1.5',
             testingMethod: 'manual_entry',
             isTesting: false,
         });
@@ -122,12 +114,11 @@ describe('analysis-wizard (AUD-38, AUD-52)', () => {
             moisture: '150',
             moistureUnit: '% VWC',
             temperature: '85',
-            ec: '35',
             testingMethod: 'manual_entry',
             isTesting: false,
         });
         expect(outOfBounds.moistCalibrated).toBe(false);
-        expect(outOfBounds.allFour).toBe(false);
+        expect(outOfBounds.allThree).toBe(false);
         expect(outOfBounds.score).toBe(3);
     });
 

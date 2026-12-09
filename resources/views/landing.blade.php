@@ -73,7 +73,7 @@
                 <span class="feature-number">01</span>
                 <span class="metric-icon tone-green"><x-icon name="wifi" /></span>
                 <h3>Real-time monitoring</h3>
-                <p>Receive pH, moisture, temperature, and EC measurements from an ESP32 device.</p>
+                <p>Receive pH, moisture, and temperature measurements from an ESP32 device.</p>
             </article>
 
             <article class="feature-card">
@@ -130,7 +130,7 @@
                     <span>2</span>
                     <div>
                         <b>ESP32 sensors capture measurements</b>
-                        <small>pH, moisture, temperature, and EC.</small>
+                        <small>pH, moisture, and temperature.</small>
                     </div>
                 </div>
                 <div class="step">

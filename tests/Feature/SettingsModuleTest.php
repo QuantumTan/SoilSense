@@ -164,7 +164,6 @@ class SettingsModuleTest extends TestCase
             'tab' => 'units',
             'temp_unit' => 'F',
             'moisture_unit' => 'raw index',
-            'ec_unit' => 'uS/cm',
             'ph_precision' => '2',
         ]);
 
@@ -174,7 +173,6 @@ class SettingsModuleTest extends TestCase
         $this->user->refresh();
         $this->assertEquals('F', $this->user->getPreference('temp_unit'));
         $this->assertEquals('raw index', $this->user->getPreference('moisture_unit'));
-        $this->assertEquals('uS/cm', $this->user->getPreference('ec_unit'));
         $this->assertEquals('2', $this->user->getPreference('ph_precision'));
     }
 

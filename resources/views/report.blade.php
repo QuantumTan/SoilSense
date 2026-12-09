@@ -163,7 +163,7 @@
             <div>
                 <span class="section-kicker">Soil + climate ML advisory (no N-P-K)</span>
                 <h2>ML Soil &amp; Climate Crop Prediction</h2>
-                <p>Top-3 candidate crops predicted from measured soil pH and 30-day Open-Meteo seasonal climate, checked against SoilSense FAO/EcoCrop limits for EC, moisture, and temperature.</p>
+                <p>Top-3 candidate crops predicted from measured soil pH and 30-day Open-Meteo seasonal climate, checked against SoilSense FAO/EcoCrop limits for pH, moisture, and temperature.</p>
             </div>
             @if($cropMl)
                 <div class="fertilizer-badges">
@@ -281,7 +281,7 @@
                         </label>
                     </div>
                     <div class="fert-form-actions">
-                        <small>Uses soil pH, EC, moisture calibration state, temperature, and Open-Meteo Archive 30-day seasonal climate.</small>
+                        <small>Uses soil pH, moisture calibration state, temperature, and Open-Meteo Archive 30-day seasonal climate.</small>
                         <button type="submit" class="btn btn-primary" id="recalculateCropBtn">Recalculate Crop ML</button>
                     </div>
                 </form>
@@ -289,7 +289,7 @@
         @else
             <div class="fert-empty-state">
                 <h3>Sensor telemetry required</h3>
-                <p>Record soil pH, temperature, moisture, and EC telemetry to generate an ML soil + climate crop recommendation.</p>
+                <p>Record soil pH, temperature, and moisture telemetry to generate an ML soil + climate crop recommendation.</p>
                 <a href="{{ route('analysis') }}" class="btn btn-secondary">Record soil telemetry</a>
             </div>
         @endif
@@ -297,7 +297,7 @@
         <div class="agronomic-disclaimer" role="note">
             <x-icon name="warning" :size="16" />
             <span>
-                <b>Dataset &amp; Evidence Note:</b> ML crop probability reflects pattern similarity across pH and 30-day seasonal climate without N-P-K testing. SoilSense FAO/EcoCrop bounds remain authoritative on physical EC, pH, moisture, and temperature limits.
+                <b>Dataset &amp; Evidence Note:</b> ML crop probability reflects pattern similarity across pH and 30-day seasonal climate without N-P-K testing. SoilSense FAO/EcoCrop bounds remain authoritative on physical pH, moisture, and temperature limits.
             </span>
         </div>
     </section>
@@ -330,7 +330,7 @@
             <div>
                 <span class="section-kicker">Fertilizer decision support</span>
                 <h2>Fertilizer Recommendation</h2>
-                <p>4-sensor telemetry (pH, EC, moisture, temperature) paired with crop baseline dosage targets and 72-hour rainfall screening.</p>
+                <p>3-sensor telemetry (pH, moisture, temperature) paired with crop baseline dosage targets and 72-hour rainfall screening.</p>
             </div>
             @if($fertilizerRecommendation)
                 <div class="fertilizer-badges">
@@ -568,16 +568,16 @@
                         </label>
                     </div>
                     <div class="fert-form-actions">
-                        <small>Uses SoilSense 4-sensor telemetry (pH, EC, moisture, temperature) and Open-Meteo 72h rainfall data.</small>
+                        <small>Uses SoilSense 3-sensor telemetry (pH, moisture, temperature) and Open-Meteo 72h rainfall data.</small>
                         <button type="submit" class="btn btn-primary" id="recalculateFertilizerBtn">Recalculate Recommendation</button>
                     </div>
                 </form>
             </details>
         @else
-            <!-- Empty State when no 4-sensor telemetry exists yet -->
+            <!-- Empty State when no 3-sensor telemetry exists yet -->
             <div class="fert-empty-state">
                 <h3>Sensor telemetry required</h3>
-                <p>No soil sensor readings (pH, EC, moisture, or temperature) are attached to this sample yet. Record 4-sensor telemetry to generate a fertilizer recommendation and 72-hour Rain Guard advisory.</p>
+                <p>No soil sensor readings (pH, moisture, or temperature) are attached to this sample yet. Record 3-sensor telemetry to generate a fertilizer recommendation and 72-hour Rain Guard advisory.</p>
                 @error('telemetry') <p class="field-error">{{ $message }}</p> @enderror
                 <a href="{{ route('analysis') }}" class="btn btn-secondary">Record soil telemetry</a>
             </div>
@@ -587,7 +587,7 @@
         <div class="agronomic-disclaimer" role="note">
             <x-icon name="warning" :size="16" />
             <span>
-                <b>Agronomic Advisory Disclaimer:</b> Fertilizer recommendations are advisory only. Recommendations are generated from SoilSense 4-sensor telemetry (pH, EC, moisture, temperature) and standard crop baseline targets without laboratory N-P-K soil testing, and the ML classifier is trained on a synthetic reference dataset. Always verify fertilizer products, application rates, and timing with a local agronomist or certified soil laboratory before field application.
+                <b>Agronomic Advisory Disclaimer:</b> Fertilizer recommendations are advisory only. Recommendations are generated from SoilSense 3-sensor telemetry (pH, moisture, temperature) and standard crop baseline targets without laboratory N-P-K soil testing, and the ML classifier is trained on a synthetic reference dataset. Always verify fertilizer products, application rates, and timing with a local agronomist or certified soil laboratory before field application.
             </span>
         </div>
     </section>
@@ -597,12 +597,10 @@
             $sim = $postFertilizerSimulation;
             $unlockedCrops = $sim['unlocked_crops'] ?? [];
             $postTopCrops = $sim['top_post_treatment_crops'] ?? [];
-            $salinityWarnings = $sim['salinity_warnings'] ?? [];
             $projectedMlTop = is_array($sim['projected_ml']['top_predictions'] ?? null)
                 ? array_slice($sim['projected_ml']['top_predictions'], 0, 3)
                 : [];
             $phDeltaSign = ($sim['ph_delta'] ?? 0) > 0 ? '+' : '';
-            $ecDeltaSign = ($sim['ec_delta'] ?? 0) > 0 ? '+' : '';
         @endphp
         <section class="card result-recommendations" id="postFertilizerCropSection">
             <div class="card-header">
@@ -632,38 +630,11 @@
                         <b>N/A</b>
                     @endif
                 </div>
-                <div>
-                    <small>Estimated Root-Zone EC Shift</small>
-                    @if($sim['before_ec'] !== null && $sim['after_ec'] !== null)
-                        <b>
-                            {{ number_format((float) $sim['before_ec'], 2) }}
-                            &rarr;
-                            {{ number_format((float) $sim['after_ec'], 2) }} mS/cm
-                            <span class="sim-delta">({{ $ecDeltaSign }}{{ number_format((float) ($sim['ec_delta'] ?? 0), 2) }})</span>
-                        </b>
-                    @else
-                        <b>N/A</b>
-                    @endif
-                </div>
                 <div class="sim-mechanism">
                     <small>Modeled soil chemistry response</small>
                     <p>{{ $sim['mechanism_note'] }}</p>
                 </div>
             </div>
-
-            @if(!empty($salinityWarnings))
-                <div class="notice warning" style="margin-bottom: 16px;">
-                    <x-icon name="warning" />
-                    <div>
-                        <b>Salinity monitoring alert</b>
-                        <span>
-                            Projected root-zone EC ({{ number_format((float) ($sim['after_ec'] ?? 0), 2) }} mS/cm) approaches or exceeds salt tolerance thresholds for
-                            {{ implode(', ', array_map(fn ($w) => $w['name'] . ' (max ' . number_format((float) $w['max_ec'], 1) . ' mS/cm)', $salinityWarnings)) }}.
-                            Split application or irrigate cleanly after application.
-                        </span>
-                    </div>
-                </div>
-            @endif
 
             <div class="fertilizer-grid">
                 <div class="fert-panel">
@@ -682,7 +653,7 @@
                             @endforeach
                         </div>
                     @else
-                        <p class="sim-empty-note">Existing Strong Match crops hold steady under the estimated chemistry shift, with no tier upgrades needed from this pH/EC adjustment.</p>
+                        <p class="sim-empty-note">Existing Strong Match crops hold steady under the estimated chemistry shift, with no tier upgrades needed from this pH adjustment.</p>
                     @endif
                 </div>
 
@@ -717,7 +688,7 @@
             <div class="agronomic-disclaimer" role="note" style="margin-top: 16px;">
                 <x-icon name="flask" :size="16" />
                 <span>
-                    <b>Simulation Scope Notice:</b> Post-treatment projections estimate short-term pH buffering and soluble-salt EC response from your current 4-sensor reading and initial recommended dose. Soil nutrient levels (N-P-K) are not measured by SoilSense sensors, so re-test soil telemetry after application before planting.
+                    <b>Simulation Scope Notice:</b> Post-treatment projections estimate short-term pH buffering from your current 3-sensor reading and initial recommended dose. Soil nutrient levels (N-P-K) are not measured by SoilSense sensors, so re-test soil telemetry after application before planting.
                 </span>
             </div>
         </section>
@@ -746,13 +717,6 @@
                 <div>
                     <b>Soil temperature ({{ $reading && $reading->temperature !== null ? "{$reading->temperature}°C" : 'Missing' }})</b>
                     <p>This timestamped reading describes conditions during testing, not seasonal root-zone temperature.</p>
-                </div>
-            </div>
-            <div class="interpret-row">
-                <span class="metric-icon tone-gray"><x-icon name="bolt" /></span>
-                <div>
-                    <b>Electrical conductivity ({{ $reading && $reading->ec !== null ? "{$reading->ec} {$reading->ec_unit}" : 'Pending' }})</b>
-                    <p>{{ $reading && $reading->ec !== null ? "Measured EC is {$reading->ec} {$reading->ec_unit}." : 'No valid reading was received. Salinity-related limitations cannot be evaluated.' }}</p>
                 </div>
             </div>
         </section>

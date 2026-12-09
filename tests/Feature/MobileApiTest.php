@@ -205,7 +205,6 @@ class MobileApiTest extends TestCase
                         'ph' => ['name', 'value', 'unit', 'badge', 'tone'],
                         'moisture' => ['name', 'value', 'unit', 'badge', 'tone'],
                         'temperature' => ['name', 'value', 'unit', 'badge', 'tone'],
-                        'ec' => ['name', 'value', 'unit', 'badge', 'tone'],
                     ],
                     'device',
                     'crops',
@@ -235,7 +234,7 @@ class MobileApiTest extends TestCase
         $latest->assertStatus(200)
             ->assertJsonStructure([
                 'success',
-                'data' => ['id', 'ph', 'moisture', 'temperature', 'ec', 'recorded_at'],
+                'data' => ['id', 'ph', 'moisture', 'temperature', 'recorded_at'],
             ]);
         $this->assertStringNotContainsString('client_ip', $latest->getContent());
         $this->assertStringNotContainsString('user_agent', $latest->getContent());
@@ -246,7 +245,7 @@ class MobileApiTest extends TestCase
                 'success',
                 'count',
                 'data' => [
-                    '*' => ['id', 'timestamp', 'time_label', 'ph', 'moisture', 'temperature', 'ec'],
+                    '*' => ['id', 'timestamp', 'time_label', 'ph', 'moisture', 'temperature'],
                 ],
             ]);
     }
@@ -269,7 +268,6 @@ class MobileApiTest extends TestCase
             'max_ph' => 7.0,
             'min_temperature' => null,
             'max_temperature' => null,
-            'max_ec' => null,
             'source_citation' => 'Test citation',
         ]);
 
@@ -284,7 +282,7 @@ class MobileApiTest extends TestCase
                         'id',
                         'name',
                         'scientific_name',
-                        'requirements' => ['min_ph', 'max_ph', 'min_temp', 'max_temp', 'max_ec'],
+                        'requirements' => ['min_ph', 'max_ph', 'min_temp', 'max_temp'],
                     ],
                 ],
             ]);
@@ -297,7 +295,6 @@ class MobileApiTest extends TestCase
         $nullPayload = $items->firstWhere('name', 'Null Temp Crop');
         $this->assertNull($nullPayload['requirements']['min_temp']);
         $this->assertNull($nullPayload['requirements']['max_temp']);
-        $this->assertNull($nullPayload['requirements']['max_ec']);
     }
 
     public function test_mobile_crop_detail_handles_slugs_and_escapes_like_wildcards(): void
@@ -343,8 +340,6 @@ class MobileApiTest extends TestCase
             'moisture' => 45.0,
             'moisture_unit' => '%',
             'temperature' => 28.5,
-            'ec' => 1.2,
-            'ec_unit' => 'mS/cm',
             'is_demo' => false,
             'notes' => 'Collected via Flutter mobile app',
         ];
@@ -377,16 +372,16 @@ class MobileApiTest extends TestCase
         $beta = SoilSample::where('name', 'Mobile Core Sample Beta')->firstOrFail();
         $this->assertDatabaseMissing('sensor_readings', ['soil_sample_id' => $beta->id]);
 
-        // 422 Boundaries: calibrated moisture > 100 and EC > 30
+        // 422 Boundaries: calibrated moisture > 100 and temperature > 60
         $this->postJson('/api/v1/mobile/samples', [
             'name' => 'Invalid Moisture Sample',
             'collected_at' => now()->toIso8601String(),
             'testing_method' => 'manual_entry',
             'moisture' => 140.0,
             'moisture_unit' => '% VWC',
-            'ec' => 35.0,
+            'temperature' => 85.0,
         ])->assertStatus(422)
-            ->assertJsonValidationErrors(['moisture', 'ec']);
+            ->assertJsonValidationErrors(['moisture', 'temperature']);
     }
 
     public function test_mobile_assessments_reports_and_devices_endpoints_work_and_remain_read_only_on_get(): void

@@ -31,18 +31,16 @@ class SoilAssessmentService
         if (!$reading) {
             return [
                 'usable_count' => 0,
-                'total_count' => 4,
+                'total_count' => 3,
                 'is_ph_valid' => false,
                 'is_temp_valid' => false,
                 'is_moisture_calibrated' => false,
                 'is_moisture_valid' => false,
-                'is_ec_valid' => false,
                 'is_stale' => false,
                 'missing_parameters' => [
                     'Soil pH sensor reading',
                     'Soil temperature sensor reading',
                     'Soil moisture sensor reading',
-                    'Electrical conductivity (EC) reading',
                 ],
                 'quality_notes' => ['No sensor telemetry received for this sample.'],
             ];
@@ -86,18 +84,7 @@ class SoilAssessmentService
             $usableCount++;
         }
 
-        // 4. Audit Electrical Conductivity (EC)
-        $isEcValid = false;
-        if ($reading->ec === null) {
-            $missingInfo[] = 'Electrical conductivity (EC) not recorded; salinity risk unevaluated';
-        } elseif ($reading->ec < 0.0 || $reading->ec > 30.0) {
-            $qualityNotes[] = "Electrical conductivity ({$reading->ec} mS/cm) is outside physical bounds and marked invalid.";
-        } else {
-            $isEcValid = true;
-            $usableCount++;
-        }
-
-        // 5. Audit Staleness (only applies to live hardware telemetry, not demo/historical records)
+        // 4. Audit Staleness (only applies to live hardware telemetry, not demo/historical records)
         $isStale = false;
         $isSimulated = in_array(strtolower((string) $reading->data_source), ['demo', 'demonstration', 'simulated']);
         if ($reading->recorded_at && !$isSimulated && $reading->recorded_at->diffInHours(Carbon::now()) > 48) {
@@ -112,12 +99,11 @@ class SoilAssessmentService
 
         return [
             'usable_count' => $usableCount,
-            'total_count' => 4,
+            'total_count' => 3,
             'is_ph_valid' => $isPhValid,
             'is_temp_valid' => $isTempValid,
             'is_moisture_calibrated' => $isMoistureCalibrated,
             'is_moisture_valid' => $isMoistureValid,
-            'is_ec_valid' => $isEcValid,
             'is_stale' => $isStale,
             'missing_parameters' => $missingInfo,
             'quality_notes' => $qualityNotes,
@@ -159,16 +145,11 @@ class SoilAssessmentService
                 default => 'Moisture remains an uncalibrated analog index; percentage interpretation is withheld. ',
             };
 
-            $ecText = ($reading && $reading->ec !== null)
-                ? "Electrical conductivity is {$reading->ec} {$reading->ec_unit} (measures soluble salts/salinity hazard, not total nutrient abundance). "
-                : 'EC was not measured; salinity safety cannot be verified. ';
-
             $summary = sprintf(
-                'Assessment based on %d of 4 monitored parameters. %s%s%sNo definitive soil fertility claims are made without accredited laboratory N-P-K testing.',
+                'Assessment based on %d of 3 monitored parameters. %s%sNo definitive soil fertility claims are made without accredited laboratory N-P-K testing.',
                 $usableCount,
                 $phText,
-                $moistureText,
-                $ecText
+                $moistureText
             );
 
             $limitations = 'This preliminary assessment is derived solely from in-situ electronic sensors. In-situ sensors cannot measure chemical macronutrients (N-P-K), soil texture, compaction, or biological health. Recommendations reflect agronomic compatibility with documented literature thresholds and should not replace accredited laboratory soil analysis or certified agricultural extension consultation.';
@@ -182,7 +163,7 @@ class SoilAssessmentService
                     'assessment_method' => 'Rule-based Agronomic Model v1.0 (USDA & FAO Reference)',
                     'status' => $status,
                     'usable_parameters_count' => $usableCount,
-                    'total_parameters_count' => 4,
+                    'total_parameters_count' => 3,
                     'summary' => $summary,
                     'missing_information' => $audit['missing_parameters'],
                     'limitations' => $limitations,
@@ -209,7 +190,6 @@ class SoilAssessmentService
                     'ph_status' => $eval['ph_status'],
                     'moisture_status' => $eval['moisture_status'],
                     'temperature_status' => $eval['temperature_status'],
-                    'ec_status' => $eval['ec_status'],
                     'recommendation_notes' => json_encode([
                         'confidence_score' => $eval['confidence_score'],
                         'confidence_label' => $eval['confidence_label'],
@@ -237,7 +217,6 @@ class SoilAssessmentService
                         'ph_status',
                         'moisture_status',
                         'temperature_status',
-                        'ec_status',
                         'recommendation_notes',
                         'updated_at',
                     ]

@@ -24,7 +24,7 @@ class FertilizerRecommendationService
 
     /**
      * Generate and persist a fertilizer recommendation for the top suitable crop (or explicit crop override)
-     * directly from SoilSense's 4-sensor telemetry and Open-Meteo 72h Rain Guard.
+     * directly from SoilSense's 3-sensor telemetry and Open-Meteo 72h Rain Guard.
      */
     public function recommend(
         SoilSample $sample,
@@ -57,12 +57,11 @@ class FertilizerRecommendationService
 
         if (
             $reading->ph === null
-            && $reading->ec === null
             && $reading->moisture === null
             && $reading->temperature === null
         ) {
             throw new InvalidArgumentException(
-                'At least one soil sensor measurement (pH, moisture, temperature, or EC) is required to generate a fertilizer recommendation.'
+                'At least one soil sensor measurement (pH, moisture, or temperature) is required to generate a fertilizer recommendation.'
             );
         }
 

@@ -5,11 +5,10 @@
  * ==============================================================================
  * Compatible Boards: ESP32 DevKit V1 (30-pin / 38-pin), NodeMCU-32S, ESP32-WROOM-32
  *
- * Hardware Sensors Supported (4-Channel SoilSense Sensor Suite):
+ * Hardware Sensors Supported (3-Channel SoilSense Sensor Suite):
  * 1. Soil pH Sensor (Analog, e.g. DFRobot Gravity SEN0161 or pH-4502C) -> GPIO 34 (ADC1_CH6)
  * 2. Capacitive Soil Moisture Sensor v1.2 / v2.0 -> GPIO 35 (ADC1_CH7)
  * 3. DS18B20 Waterproof Temperature Sensor (OneWire) -> GPIO 4 (with 4.7k pullup)
- * 4. Electrical Conductivity (EC) Sensor (Analog) -> GPIO 32 (ADC1_CH4)
  *
  * Communication Protocol:
  * HTTPS (TLS via WiFiClientSecure + Root CA) POST application/json with Bearer
@@ -91,7 +90,6 @@ const uint32_t WDT_TIMEOUT_SECONDS = 30U;
 // -----------------------------------------------------------------------------
 #define PIN_PH_SENSOR          34   // Analog Input (ADC1_CH6)
 #define PIN_MOISTURE_SENSOR    35   // Analog Input (ADC1_CH7)
-#define PIN_EC_SENSOR          32   // Analog Input (ADC1_CH4)
 #define PIN_ONEWIRE_TEMP       4    // Digital I/O with 4.7kΩ pull-up resistor
 #define PIN_STATUS_LED         2    // On-board blue LED
 
@@ -115,14 +113,6 @@ const int WATER_VALUE = 1350;  // Raw ADC value in clean water (100% moisture)
 // Formula: pH = PH_SLOPE * voltage + PH_OFFSET
 const float PH_SLOPE  = -5.70f;
 const float PH_OFFSET = 21.34f;
-
-// Electrical Conductivity (EC) Sensor Calibration (mS/cm at 25°C)
-// Calibrate using distilled water (zero offset) and a 1.413 mS/cm standard solution:
-//   EC_CALIBRATION_K = (1.413 * (1.0 + TEMP_COMP_COEFF * (tempC - 25.0))) / (V_std - EC_ZERO_OFFSET_V)
-const float EC_ZERO_OFFSET_V   = 0.00f;   // Measured voltage in dry air / distilled water
-const float EC_CALIBRATION_K   = 1.50f;   // Multiplier (mS/cm per volt above zero offset)
-const float TEMP_COMP_COEFF    = 0.019f;  // 1.9% per °C temperature compensation coefficient
-const float EC_MAX_VALID_MS_CM = 30.0f;   // Matches StoreSensorReadingApiRequest (0.0..30.0 mS/cm)
 
 // Soil Temperature validity bounds (aligned with StoreSensorReadingApiRequest: -10.0..60.0 °C)
 const float TEMP_MIN_VALID_C       = -10.0f;
@@ -318,38 +308,6 @@ float readSoilTemperature() {
     return tempC;
 }
 
-// Read Electrical Conductivity (EC in mS/cm) with rail detection and 25°C temperature compensation
-float readSoilEC(float tempC) {
-    float rawAdc = 0.0f;
-    if (!readAveragedAdc(PIN_EC_SENSOR, "Soil EC", rawAdc)) {
-        return NAN;
-    }
-
-    float voltage = (rawAdc / 4095.0f) * 3.3f;
-    Serial.print(F("    [EC Debug] rawAdc="));
-    Serial.print(rawAdc, 1);
-    Serial.print(F(", voltage="));
-    Serial.print(voltage, 3);
-    Serial.println(F(" V"));
-
-    // Apply 25°C temperature compensation only when temperature reading is valid; otherwise use 25°C baseline (1.0)
-    float tempOffset = (!isnan(tempC)) ? (tempC - 25.0f) : 0.0f;
-    float tempCompensation = 1.0f + TEMP_COMP_COEFF * tempOffset;
-    if (tempCompensation <= 0.1f) {
-        tempCompensation = 1.0f;
-    }
-
-    float netVoltage = voltage - EC_ZERO_OFFSET_V;
-    if (netVoltage < 0.0f) {
-        netVoltage = 0.0f;
-    }
-
-    float ec = (netVoltage * EC_CALIBRATION_K) / tempCompensation;
-    if (ec < 0.0f) ec = 0.0f;
-    if (ec > EC_MAX_VALID_MS_CM) ec = EC_MAX_VALID_MS_CM;
-    return ec;
-}
-
 void printSensorMetric(const __FlashStringHelper* label, float value, uint8_t decimals, const __FlashStringHelper* unit) {
     Serial.print(label);
     if (isnan(value)) {
@@ -418,7 +376,7 @@ bool handleWiFiConnection(unsigned long currentMillis) {
     return false;
 }
 
-String buildTelemetryPayload(float ph, float moisture, float tempC, float ec) {
+String buildTelemetryPayload(float ph, float moisture, float tempC) {
     String jsonPayload;
     jsonPayload.reserve(256);
 
@@ -447,16 +405,8 @@ String buildTelemetryPayload(float ph, float moisture, float tempC, float ec) {
     if (!isnan(tempC) && tempC >= TEMP_MIN_VALID_C && tempC <= TEMP_MAX_VALID_C) {
         jsonPayload += F("\"temperature_c\":");
         jsonPayload += String(tempC, 1);
-        jsonPayload += F(",");
     } else {
-        jsonPayload += F("\"temperature_c\":null,");
-    }
-
-    if (!isnan(ec) && ec >= 0.0f && ec <= EC_MAX_VALID_MS_CM) {
-        jsonPayload += F("\"ec_ms_cm\":");
-        jsonPayload += String(ec, 2);
-    } else {
-        jsonPayload += F("\"ec_ms_cm\":null");
+        jsonPayload += F("\"temperature_c\":null");
     }
 
     jsonPayload += F("}");
@@ -488,7 +438,7 @@ bool executeHttpPost(WiFiClient& client, const String& jsonPayload, const String
     return true;
 }
 
-bool sendTelemetry(float ph, float moisture, float tempC, float ec) {
+bool sendTelemetry(float ph, float moisture, float tempC) {
     if (WiFi.status() != WL_CONNECTED) {
         Serial.println(F("[ERROR] WiFi not connected. Transmission skipped."));
         blinkErrorPattern(2);
@@ -534,7 +484,7 @@ bool sendTelemetry(float ph, float moisture, float tempC, float ec) {
     }
 #endif
 
-    String jsonPayload = buildTelemetryPayload(ph, moisture, tempC, ec);
+    String jsonPayload = buildTelemetryPayload(ph, moisture, tempC);
     String authHeader = String(F("Bearer ")) + API_TOKEN;
 
     Serial.println(F("=================================================="));
@@ -688,15 +638,13 @@ void loop() {
         float ph = readSoilPH();
         float moisture = readSoilMoisturePercent();
         float tempC = readSoilTemperature();
-        float ec = readSoilEC(tempC);
 
         printSensorMetric(F(" -> Soil pH: "), ph, 2, F(""));
         printSensorMetric(F(" -> Moisture: "), moisture, 1, F(" %"));
         printSensorMetric(F(" -> Temperature: "), tempC, 1, F(" °C"));
-        printSensorMetric(F(" -> Electrical Conductivity: "), ec, 2, F(" mS/cm"));
 
         if (wifiReady) {
-            sendTelemetry(ph, moisture, tempC, ec);
+            sendTelemetry(ph, moisture, tempC);
         } else {
             missedTelemetryWhileOffline = true;
             Serial.println(F("[WARN] WiFi offline; skipping POST while non-blocking reconnect runs."));

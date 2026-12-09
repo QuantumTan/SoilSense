@@ -26,11 +26,6 @@
         $moistRight = $moistMax !== null ? max(0, min(100, 100 - $moistMax)) : 100;
         $moistCalibrated = $reading && $reading->moisture !== null && $reading->moisture_unit !== 'raw index';
         $moistPin = $moistCalibrated ? max(3, min(97, (float) $reading->moisture)) : null;
-
-        // EC scale: 0 to 5 mS/cm
-        $ecMax = $req?->max_ec !== null ? (float) $req->max_ec : null;
-        $ecRight = $ecMax !== null ? max(0, min(100, 100 - (($ecMax / 5) * 100))) : 100;
-        $ecPin = $reading && $reading->ec !== null ? max(3, min(97, ($reading->ec / 5) * 100)) : null;
     @endphp
 
     <a href="{{ route('crops') }}" class="back-link">
@@ -139,28 +134,6 @@
                 </div>
                 <x-badge :tone="in_array($crop['eval']?->moisture_status, ['uncalibrated', 'limiting'], true) ? 'amber' : (($crop['eval']?->moisture_status === 'optimal' || $crop['eval']?->moisture_status === 'tolerable') ? 'green' : 'gray')">
                     {{ ucfirst($crop['eval']?->moisture_status ?? 'Unknown') }}
-                </x-badge>
-            </div>
-
-            <div class="comparison-row">
-                <div>
-                    <b>Electrical conductivity</b>
-                    <small>Measured: {{ $reading && $reading->ec !== null ? $reading->ec . ' ' . $reading->ec_unit : 'Not measured' }}</small>
-                </div>
-                <div class="comparison-bar" aria-label="Electrical conductivity tolerance bar">
-                    @if($ecMax !== null)
-                        <span style="left: 0%; right: {{ round($ecRight, 1) }}%;"></span>
-                    @endif
-                    @if($ecPin !== null)
-                        <i style="left: {{ round($ecPin, 1) }}%;"></i>
-                    @endif
-                </div>
-                <div>
-                    <small>Salinity limit (0–5 mS/cm)</small>
-                    <b>&le; {{ $req?->max_ec ?? '2.5' }} {{ $req?->ec_unit ?? 'mS/cm' }}</b>
-                </div>
-                <x-badge :tone="$crop['eval']?->ec_status === 'tolerable' ? 'green' : (($crop['eval']?->ec_status === 'limiting') ? 'red' : 'gray')">
-                    {{ ucfirst($crop['eval']?->ec_status ?? 'Missing') }}
                 </x-badge>
             </div>
         </section>

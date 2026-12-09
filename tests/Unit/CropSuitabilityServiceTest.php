@@ -41,8 +41,6 @@ class CropSuitabilityServiceTest extends TestCase
             'max_temperature' => 30.0,
             'optimal_temperature_min' => 20.0,
             'optimal_temperature_max' => 27.0,
-            'max_ec' => 2.5,
-            'ec_unit' => 'mS/cm',
             'source_citation' => 'FAO Irrigation and Drainage Paper 29',
         ]);
 
@@ -59,8 +57,6 @@ class CropSuitabilityServiceTest extends TestCase
             'temperature' => 24.0,
             'moisture' => 55.0,
             'moisture_unit' => '% VWC',
-            'ec' => 1.2,
-            'ec_unit' => 'mS/cm',
             'is_valid' => true,
         ]);
 
@@ -74,28 +70,7 @@ class CropSuitabilityServiceTest extends TestCase
     }
 
     /**
-     * Test 2: Missing EC is reported and notes salinity risk is unassessed without fake zero.
-     */
-    public function test_missing_ec_flags_unassessed_salinity_risk(): void
-    {
-        $reading = new SensorReading([
-            'ph' => 6.4,
-            'temperature' => 24.0,
-            'moisture' => 55.0,
-            'moisture_unit' => '% VWC',
-            'ec' => null, // Missing EC
-            'is_valid' => true,
-        ]);
-
-        $result = $this->service->evaluateCrop($this->tomato, $reading);
-
-        $this->assertEquals('missing', $result['ec_status']);
-        $this->assertContains('Electrical Conductivity (EC / Salinity)', $result['missing_measurements']);
-        $this->assertContains('Electrical conductivity (EC) was not measured; salinity-related yield risk cannot be evaluated.', $result['limiting_factors']);
-    }
-
-    /**
-     * Test 3: Uncalibrated raw moisture is NOT inferred as percentage and cannot produce Strong Match.
+     * Test 2: Uncalibrated raw moisture is NOT inferred as percentage and cannot produce Strong Match.
      */
     public function test_uncalibrated_moisture_is_not_treated_as_percentage(): void
     {
@@ -144,37 +119,35 @@ class CropSuitabilityServiceTest extends TestCase
      */
     public function test_parameter_values_inside_and_outside_crop_ranges(): void
     {
-        // 5A: Inside optimal pH (6.0 - 6.8) and safe EC (<= 2.5)
+        // 5A: Inside optimal pH (6.0 - 6.8) and optimal temperature/moisture
         $readingOptimal = new SensorReading([
             'ph' => 6.5,
             'temperature' => 24.0,
             'moisture' => 60.0,
             'moisture_unit' => '% VWC',
-            'ec' => 1.5,
             'is_valid' => true,
         ]);
 
         $resultOptimal = $this->service->evaluateCrop($this->tomato, $readingOptimal);
         $this->assertEquals('optimal', $resultOptimal['ph_status']);
-        $this->assertEquals('tolerable', $resultOptimal['ec_status']);
+        $this->assertEquals('optimal', $resultOptimal['temperature_status']);
         $this->assertStringContainsString('within the documented optimal range', implode('; ', $resultOptimal['supporting_factors']));
 
-        // 5B: Outside range - Acidic pH 4.8 (< 5.5) and excessive salinity EC 4.2 (> 2.5)
+        // 5B: Outside range - Acidic pH 4.8 (< 5.5) and heat stress 36°C (> 30°C)
         $readingOutside = new SensorReading([
             'ph' => 4.8,
-            'temperature' => 24.0,
+            'temperature' => 36.0,
             'moisture' => 60.0,
             'moisture_unit' => '% VWC',
-            'ec' => 4.2,
             'is_valid' => true,
         ]);
 
         $resultOutside = $this->service->evaluateCrop($this->tomato, $readingOutside);
         $this->assertEquals('limiting', $resultOutside['ph_status']);
-        $this->assertEquals('limiting', $resultOutside['ec_status']);
+        $this->assertEquals('limiting', $resultOutside['temperature_status']);
         $this->assertEquals(CropSuitabilityService::TIER_LIMITED_MATCH, $resultOutside['suitability_tier']);
         $this->assertStringContainsString('below minimum requirement', implode('; ', $resultOutside['limiting_factors']));
-        $this->assertStringContainsString('exceeds safe salinity tolerance', implode('; ', $resultOutside['limiting_factors']));
+        $this->assertStringContainsString('exceeds maximum threshold', implode('; ', $resultOutside['limiting_factors']));
     }
 
     /**
@@ -226,13 +199,12 @@ class CropSuitabilityServiceTest extends TestCase
         $this->assertNotNull($strongResult['match_score']);
         $this->assertGreaterThanOrEqual(90.0, $strongResult['match_score']);
 
-        // 7B: Stressed sample with high salinity -> Limited Match
+        // 7B: Stressed sample with high soil temperature -> Limited Match
         $limitedReading = new SensorReading([
             'ph' => 6.4,
-            'temperature' => 24.0,
+            'temperature' => 36.0, // Exceeds Tomato threshold 30°C
             'moisture' => 60.0,
             'moisture_unit' => '% VWC',
-            'ec' => 3.5, // Exceeds Tomato threshold 2.5
             'is_valid' => true,
         ]);
 
@@ -267,7 +239,7 @@ class CropSuitabilityServiceTest extends TestCase
 
     /**
      * Test 9 (AUD-11 / AUD-12): Out-of-bounds calibrated moisture (>100%) is flagged invalid and excluded from usable count,
-     * while 3 valid parameters with null moisture and optimal pH qualify as Strong Match.
+     * while 2 valid parameters with null moisture qualify as Potential Match (not Strong Match).
      */
     public function test_out_of_bounds_calibrated_moisture_and_null_moisture_strong_match_rules(): void
     {
@@ -276,25 +248,23 @@ class CropSuitabilityServiceTest extends TestCase
             'temperature' => 24.0,
             'moisture' => 115.0,
             'moisture_unit' => '% VWC',
-            'ec' => 1.2,
             'is_valid' => true,
         ]);
 
-        $this->assertSame(3, $this->service->countUsableParameters($invalidMoistureReading));
+        $this->assertSame(2, $this->service->countUsableParameters($invalidMoistureReading));
         $invalidResult = $this->service->evaluateCrop($this->tomato, $invalidMoistureReading);
         $this->assertSame('invalid', $invalidResult['moisture_status']);
         $this->assertNotContains('Soil Moisture', $invalidResult['parameters_evaluated']);
         $this->assertSame(CropSuitabilityService::TIER_LIMITED_MATCH, $invalidResult['suitability_tier']);
 
-        $threeParamNullMoisture = new SensorReading([
+        $twoParamNullMoisture = new SensorReading([
             'ph' => 6.4,
             'temperature' => 24.0,
             'moisture' => null,
-            'ec' => 1.2,
             'is_valid' => true,
         ]);
 
-        $strongResult = $this->service->evaluateCrop($this->tomato, $threeParamNullMoisture);
-        $this->assertSame(CropSuitabilityService::TIER_STRONG_MATCH, $strongResult['suitability_tier']);
+        $potentialResult = $this->service->evaluateCrop($this->tomato, $twoParamNullMoisture);
+        $this->assertSame(CropSuitabilityService::TIER_POTENTIAL_MATCH, $potentialResult['suitability_tier']);
     }
 }

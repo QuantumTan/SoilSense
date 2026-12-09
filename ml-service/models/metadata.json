@@ -1,6 +1,6 @@
 {
   "model_version": "2.0.0",
-  "trained_at_utc": "2026-11-21T14:50:15.055931+00:00",
+  "trained_at_utc": "2026-12-09T12:45:57.398597+00:00",
   "random_state": 42,
   "python_version": "3.12.16",
   "sklearn_version": "1.9.1",
@@ -8,10 +8,9 @@
   "task": "fertilizer_classification_only",
   "target": "Recommended_Fertilizer",
   "selected_model": "GradientBoostingClassifier",
-  "selection_rationale": "Selected GradientBoostingClassifier among production-eligible string-native sklearn Pipelines (cv_accuracy=0.3162, cv_macro_f1=0.2031, train_cv_accuracy_gap=0.0200, train_cv_macro_f1_gap=0.0128; class_weight=None (preserves honest posterior probabilities instead of amplifying noise)). Matches the 6-feature synthetic Bayes ceiling (~0.3205) via pH threshold splits (pH < 5.5 -> Compost, pH > 7.8 -> Zinc Sulphate) and class priors with minimal train-vs-CV overfitting gap.",
+  "selection_rationale": "Selected GradientBoostingClassifier among production-eligible string-native sklearn Pipelines (cv_accuracy=0.3158, cv_macro_f1=0.2022, train_cv_accuracy_gap=0.0220, train_cv_macro_f1_gap=0.0140; class_weight=None (preserves honest posterior probabilities instead of amplifying noise)). Matches the 6-feature synthetic Bayes ceiling (~0.3205) via pH threshold splits (pH < 5.5 -> Compost, pH > 7.8 -> Zinc Sulphate) and class priors with minimal train-vs-CV overfitting gap.",
   "features": [
     "Soil_pH",
-    "Electrical_Conductivity",
     "Soil_Moisture",
     "Temperature",
     "Crop_Type",
@@ -19,7 +18,6 @@
   ],
   "numeric_features": [
     "Soil_pH",
-    "Electrical_Conductivity",
     "Soil_Moisture",
     "Temperature"
   ],
@@ -28,6 +26,7 @@
     "Soil_Type"
   ],
   "excluded_features": [
+    "Electrical_Conductivity",
     "Nitrogen_Level",
     "Phosphorus_Level",
     "Potassium_Level",
@@ -158,97 +157,97 @@
       "model_name": "LogisticRegression",
       "class_weight": null,
       "production_eligible": true,
-      "cv_accuracy_mean": 0.3024,
-      "cv_accuracy_std": 0.0083,
-      "cv_macro_f1_mean": 0.1824,
-      "cv_macro_f1_std": 0.0061,
-      "cv_weighted_f1_mean": 0.2534,
-      "cv_weighted_f1_std": 0.0062,
-      "train_fold_accuracy_mean": 0.3207,
-      "train_fold_macro_f1_mean": 0.1925,
-      "train_cv_accuracy_gap": 0.0183,
-      "train_cv_macro_f1_gap": 0.0101
+      "cv_accuracy_mean": 0.3029,
+      "cv_accuracy_std": 0.0096,
+      "cv_macro_f1_mean": 0.1826,
+      "cv_macro_f1_std": 0.0062,
+      "cv_weighted_f1_mean": 0.2531,
+      "cv_weighted_f1_std": 0.0081,
+      "train_fold_accuracy_mean": 0.3189,
+      "train_fold_macro_f1_mean": 0.1914,
+      "train_cv_accuracy_gap": 0.0161,
+      "train_cv_macro_f1_gap": 0.0088
     },
     {
       "model_name": "LogisticRegression_balanced",
       "class_weight": "balanced",
       "production_eligible": true,
-      "cv_accuracy_mean": 0.1904,
-      "cv_accuracy_std": 0.0075,
-      "cv_macro_f1_mean": 0.1655,
-      "cv_macro_f1_std": 0.0058,
-      "cv_weighted_f1_mean": 0.1279,
-      "cv_weighted_f1_std": 0.0055,
-      "train_fold_accuracy_mean": 0.2013,
-      "train_fold_macro_f1_mean": 0.1788,
-      "train_cv_accuracy_gap": 0.011,
-      "train_cv_macro_f1_gap": 0.0133
+      "cv_accuracy_mean": 0.1899,
+      "cv_accuracy_std": 0.005,
+      "cv_macro_f1_mean": 0.1646,
+      "cv_macro_f1_std": 0.0036,
+      "cv_weighted_f1_mean": 0.1255,
+      "cv_weighted_f1_std": 0.0063,
+      "train_fold_accuracy_mean": 0.1999,
+      "train_fold_macro_f1_mean": 0.1769,
+      "train_cv_accuracy_gap": 0.0101,
+      "train_cv_macro_f1_gap": 0.0123
     },
     {
       "model_name": "RandomForestClassifier",
       "class_weight": null,
       "production_eligible": true,
-      "cv_accuracy_mean": 0.3051,
-      "cv_accuracy_std": 0.0068,
-      "cv_macro_f1_mean": 0.1783,
-      "cv_macro_f1_std": 0.0054,
-      "cv_weighted_f1_mean": 0.2625,
-      "cv_weighted_f1_std": 0.0058,
-      "train_fold_accuracy_mean": 0.7626,
-      "train_fold_macro_f1_mean": 0.5539,
-      "train_cv_accuracy_gap": 0.4575,
-      "train_cv_macro_f1_gap": 0.3756
+      "cv_accuracy_mean": 0.3045,
+      "cv_accuracy_std": 0.0054,
+      "cv_macro_f1_mean": 0.1829,
+      "cv_macro_f1_std": 0.0019,
+      "cv_weighted_f1_mean": 0.2651,
+      "cv_weighted_f1_std": 0.0038,
+      "train_fold_accuracy_mean": 0.735,
+      "train_fold_macro_f1_mean": 0.5424,
+      "train_cv_accuracy_gap": 0.4305,
+      "train_cv_macro_f1_gap": 0.3595
     },
     {
       "model_name": "RandomForestClassifier_balanced",
       "class_weight": "balanced",
       "production_eligible": true,
-      "cv_accuracy_mean": 0.2203,
-      "cv_accuracy_std": 0.0077,
-      "cv_macro_f1_mean": 0.2058,
-      "cv_macro_f1_std": 0.0084,
-      "cv_weighted_f1_mean": 0.1719,
-      "cv_weighted_f1_std": 0.0089,
-      "train_fold_accuracy_mean": 0.5124,
-      "train_fold_macro_f1_mean": 0.5188,
-      "train_cv_accuracy_gap": 0.2922,
-      "train_cv_macro_f1_gap": 0.313
+      "cv_accuracy_mean": 0.2242,
+      "cv_accuracy_std": 0.0093,
+      "cv_macro_f1_mean": 0.2101,
+      "cv_macro_f1_std": 0.0108,
+      "cv_weighted_f1_mean": 0.1829,
+      "cv_weighted_f1_std": 0.0096,
+      "train_fold_accuracy_mean": 0.4933,
+      "train_fold_macro_f1_mean": 0.4945,
+      "train_cv_accuracy_gap": 0.269,
+      "train_cv_macro_f1_gap": 0.2844
     },
     {
       "model_name": "GradientBoostingClassifier",
       "class_weight": null,
       "production_eligible": true,
-      "cv_accuracy_mean": 0.3162,
-      "cv_accuracy_std": 0.0087,
-      "cv_macro_f1_mean": 0.2031,
-      "cv_macro_f1_std": 0.0044,
-      "cv_weighted_f1_mean": 0.2528,
-      "cv_weighted_f1_std": 0.0067,
-      "train_fold_accuracy_mean": 0.3362,
-      "train_fold_macro_f1_mean": 0.2159,
-      "train_cv_accuracy_gap": 0.02,
-      "train_cv_macro_f1_gap": 0.0128
+      "cv_accuracy_mean": 0.3158,
+      "cv_accuracy_std": 0.0063,
+      "cv_macro_f1_mean": 0.2022,
+      "cv_macro_f1_std": 0.0043,
+      "cv_weighted_f1_mean": 0.2521,
+      "cv_weighted_f1_std": 0.0058,
+      "train_fold_accuracy_mean": 0.3377,
+      "train_fold_macro_f1_mean": 0.2162,
+      "train_cv_accuracy_gap": 0.022,
+      "train_cv_macro_f1_gap": 0.014
     }
   ],
   "test_metrics": {
-    "accuracy": 0.3235,
-    "macro_f1": 0.2113,
-    "weighted_f1": 0.2624,
-    "full_train_accuracy": 0.3334,
-    "full_train_minus_test_accuracy": 0.0099,
-    "train_cv_accuracy_gap": 0.02,
-    "train_cv_macro_f1_gap": 0.0128,
+    "accuracy": 0.32,
+    "macro_f1": 0.2085,
+    "weighted_f1": 0.2586,
+    "full_train_accuracy": 0.3336,
+    "full_train_minus_test_accuracy": 0.0136,
+    "train_cv_accuracy_gap": 0.022,
+    "train_cv_macro_f1_gap": 0.014,
     "per_class": {
       "Compost": {
-        "precision": 0.3035,
+        "precision": 0.3,
         "recall": 0.6482,
-        "f1-score": 0.4135,
+        "f1-score": 0.4102,
         "support": 199
       },
       "DAP": {
-        "precision": 0.3394,
-        "recall": 0.1592,
-        "f1-score": 0.2168,
+        "precision": 0.3371,
+        "recall": 0.1524,
+        "f1-score": 0.2099,
         "support": 584
       },
       "MOP": {
@@ -270,15 +269,15 @@
         "support": 37
       },
       "Urea": {
-        "precision": 0.3202,
-        "recall": 0.5371,
-        "f1-score": 0.4012,
+        "precision": 0.317,
+        "recall": 0.5339,
+        "f1-score": 0.3978,
         "support": 620
       },
       "Zinc Sulphate": {
-        "precision": 0.3525,
-        "recall": 0.6133,
-        "f1-score": 0.4477,
+        "precision": 0.3473,
+        "recall": 0.6067,
+        "f1-score": 0.4417,
         "support": 150
       }
     },
@@ -294,92 +293,91 @@
     "confusion_matrix": [
       [
         129,
-        9,
+        8,
         0,
         0,
         0,
-        61,
+        62,
         0
       ],
       [
-        120,
-        93,
+        123,
+        89,
         0,
         0,
         0,
-        303,
+        304,
         68
       ],
       [
         48,
-        44,
+        38,
         0,
         0,
         0,
-        168,
-        22
+        175,
+        21
       ],
       [
         0,
-        30,
+        32,
         0,
         0,
         0,
-        98,
+        96,
         0
       ],
       [
         0,
-        7,
+        8,
         0,
         0,
         0,
-        30,
+        29,
         0
       ],
       [
-        128,
-        80,
+        130,
+        77,
         0,
         0,
         0,
-        333,
-        79
+        331,
+        82
       ],
       [
         0,
-        11,
+        12,
         0,
         0,
         0,
         47,
-        92
+        91
       ]
     ]
   },
   "feature_importances": {
     "native_aggregated_importance": {
-      "Soil_pH": 0.9312,
-      "Soil_Moisture": 0.028,
-      "Temperature": 0.0274,
-      "Electrical_Conductivity": 0.0094,
-      "Soil_Type": 0.0023,
-      "Crop_Type": 0.0016
+      "Soil_pH": 0.9369,
+      "Soil_Moisture": 0.0304,
+      "Temperature": 0.0283,
+      "Soil_Type": 0.0024,
+      "Crop_Type": 0.0019
     },
     "test_permutation_importance_accuracy": {
-      "Soil_pH": 0.0868,
-      "Temperature": 0.0026,
-      "Electrical_Conductivity": 0.0021,
-      "Crop_Type": 0.0003,
-      "Soil_Type": 0.0,
-      "Soil_Moisture": -0.0039
+      "Soil_pH": 0.0861,
+      "Temperature": 0.0024,
+      "Soil_Type": 0.0002,
+      "Crop_Type": -0.0004,
+      "Soil_Moisture": -0.0052
     }
   },
   "ablation_6_vs_19": {
     "estimator": "GradientBoostingClassifier",
     "features_19_count": 19,
-    "features_6_count": 6,
+    "features_6_count": 5,
     "excluded_features": [
+      "Electrical_Conductivity",
       "Nitrogen_Level",
       "Phosphorus_Level",
       "Potassium_Level",
@@ -403,10 +401,10 @@
     },
     "note": "Omitting Nitrogen_Level, Phosphorus_Level, and Potassium_Level (which drive 68.38% of the synthetic CSV's deterministic cascade) plus Crop_Growth_Stage (4.53%) causes CV accuracy to drop sharply from ~88.5% (19 features) to ~31.6% (6 features, matching the 32.05% 6-feature Bayes ceiling). Without N-P-K, only the Soil_pH thresholds (<5.5 -> Compost, >7.8 -> Zinc Sulphate) and overall class priors carry signal in this synthetic CSV.",
     "cv_6_features": {
-      "cv_accuracy_mean": 0.3162,
-      "cv_accuracy_std": 0.0087,
-      "cv_macro_f1_mean": 0.2031,
-      "cv_weighted_f1_mean": 0.2528
+      "cv_accuracy_mean": 0.3158,
+      "cv_accuracy_std": 0.0063,
+      "cv_macro_f1_mean": 0.2022,
+      "cv_weighted_f1_mean": 0.2521
     }
   },
   "leakage_and_imbalance": {
@@ -451,7 +449,7 @@
     "npk_rule_share": 0.6838,
     "bayes_ceiling_19_features": 0.8852,
     "bayes_ceiling_6_features": 0.3205,
-    "accuracy_caveat": "SoilSense collects 4 soil sensors (Soil_pH, Electrical_Conductivity, Soil_Moisture, Temperature) plus Crop_Type and Soil_Type \u2014 Nitrogen, Phosphorus, and Potassium are NOT measured or supplied. Removing N, P, and K drops the first three cascade rules that drove 68.38% of labels in this synthetic CSV, collapsing the theoretical Bayes-optimal accuracy ceiling from ~88.52% (19 features) to ~32.05% (6 features). On this synthetic dataset, the 6-feature model primarily learns the pH rules (pH < 5.5 -> Compost at ~31.8% posterior; pH > 7.8 -> Zinc Sulphate at ~31.6% posterior) plus the neutral-pH majority class prior (Urea at ~32.3% posterior for 5.5 <= pH <= 7.8). Because top-class probabilities stay around 0.30-0.34 (below the default 0.55 low_confidence threshold), low_confidence=true flags these predictions honestly so downstream deterministic agronomic guidance can assist. Do NOT overstate accuracy; replace this synthetic dataset with real 4-sensor regional field-trial data whenever available.",
-    "excluded_feature_rationale": "13 columns (Nitrogen_Level, Phosphorus_Level, Potassium_Level, Organic_Carbon, Humidity, Rainfall, Crop_Growth_Stage, Season, Irrigation_Type, Previous_Crop, Region, Fertilizer_Used_Last_Season, Yield_Last_Season) are excluded from the production 6-feature pipeline because SoilSense ESP32 hardware and soil sample workflows only supply 4 soil sensors (pH, EC, moisture, temperature) plus crop type and soil type. Excluding unavailable fields ensures production inference never fabricates missing N-P-K or lab values."
+    "accuracy_caveat": "SoilSense collects 3 soil sensors (Soil_pH, Soil_Moisture, Temperature) plus Crop_Type and Soil_Type \u2014 Nitrogen, Phosphorus, Potassium, and EC are NOT measured or supplied. Removing N, P, and K drops the first three cascade rules that drove 68.38% of labels in this synthetic CSV, collapsing the theoretical Bayes-optimal accuracy ceiling from ~88.52% (19 features) to ~32.05% (5 features). On this synthetic dataset, the 5-feature model primarily learns the pH rules (pH < 5.5 -> Compost at ~31.8% posterior; pH > 7.8 -> Zinc Sulphate at ~31.6% posterior) plus the neutral-pH majority class prior (Urea at ~32.3% posterior for 5.5 <= pH <= 7.8). Because top-class probabilities stay around 0.30-0.34 (below the default 0.55 low_confidence threshold), low_confidence=true flags these predictions honestly so downstream deterministic agronomic guidance can assist. Do NOT overstate accuracy; replace this synthetic dataset with real 3-sensor regional field-trial data whenever available.",
+    "excluded_feature_rationale": "14 columns (Electrical_Conductivity, Nitrogen_Level, Phosphorus_Level, Potassium_Level, Organic_Carbon, Humidity, Rainfall, Crop_Growth_Stage, Season, Irrigation_Type, Previous_Crop, Region, Fertilizer_Used_Last_Season, Yield_Last_Season) are excluded from the production 5-feature pipeline because SoilSense ESP32 hardware and soil sample workflows only supply 3 soil sensors (pH, moisture, temperature) plus crop type and soil type. Excluding unavailable fields ensures production inference never fabricates missing N-P-K, EC, or lab values."
   }
 }

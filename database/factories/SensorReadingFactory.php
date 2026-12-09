@@ -22,8 +22,6 @@ class SensorReadingFactory extends Factory
             'moisture' => fake()->randomFloat(2, 35.0, 70.0),
             'moisture_unit' => '% VWC',
             'temperature' => fake()->randomFloat(2, 20.0, 32.0),
-            'ec' => fake()->randomFloat(2, 0.4, 2.2),
-            'ec_unit' => 'mS/cm',
             'is_valid' => true,
             'validity_notes' => null,
             'calibration_metadata' => ['calibrated' => true],

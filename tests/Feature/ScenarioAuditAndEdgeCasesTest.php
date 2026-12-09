@@ -117,8 +117,6 @@ class ScenarioAuditAndEdgeCasesTest extends TestCase
             'moisture' => 50.0,
             'moisture_unit' => '% VWC',
             'temperature' => 25.0,
-            'ec' => 1.2,
-            'ec_unit' => 'mS/cm',
         ]);
 
         $createResponse->assertStatus(302);
@@ -133,16 +131,16 @@ class ScenarioAuditAndEdgeCasesTest extends TestCase
     }
 
     /**
-     * Scenario 4: Missing EC is displayed as unavailable without displaying zero.
+     * Scenario 4: Missing moisture is displayed as unavailable without displaying zero.
      */
-    public function test_missing_ec_is_displayed_as_unavailable_without_zero(): void
+    public function test_missing_moisture_is_displayed_as_unavailable_without_zero(): void
     {
         $user = User::factory()->create();
 
         $sample = SoilSample::create([
             'user_id' => $user->id,
-            'sample_code' => 'SS-TEST-NO-EC',
-            'name' => 'Plot Without EC',
+            'sample_code' => 'SS-TEST-NO-MOIST',
+            'name' => 'Plot Without Moisture',
             'collected_at' => Carbon::now(),
             'testing_method' => 'prototype_sensor',
             'source_type' => 'demo',
@@ -153,9 +151,7 @@ class ScenarioAuditAndEdgeCasesTest extends TestCase
             'soil_sample_id' => $sample->id,
             'ph' => 6.2,
             'temperature' => 26.0,
-            'moisture' => 45.0,
-            'moisture_unit' => '% VWC',
-            'ec' => null,
+            'moisture' => null,
             'recorded_at' => Carbon::now(),
             'is_valid' => true,
         ]);
@@ -164,7 +160,7 @@ class ScenarioAuditAndEdgeCasesTest extends TestCase
 
         $response->assertStatus(200)
             ->assertSee('Pending')
-            ->assertSee('Salinity-related limitations cannot be evaluated');
+            ->assertSee('Missing');
     }
 
     /**

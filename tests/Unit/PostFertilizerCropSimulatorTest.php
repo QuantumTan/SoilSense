@@ -97,14 +97,13 @@ class PostFertilizerCropSimulatorTest extends TestCase
         $this->assertStringContainsString('alkaline', strtolower($result['mechanism_note']));
     }
 
-    public function test_granular_mop_raises_ec_and_warns_salt_sensitive_crops(): void
+    public function test_granular_mop_models_slight_ph_drift(): void
     {
         $simulator = app(PostFertilizerCropSimulator::class);
 
         $sample = new SoilSample(['soil_type' => 'Loamy']);
         $reading = new SensorReading([
             'ph' => 6.4,
-            'ec' => 1.35,
             'moisture' => 58.0,
             'moisture_unit' => '%',
             'temperature' => 27.5,
@@ -120,19 +119,17 @@ class PostFertilizerCropSimulatorTest extends TestCase
         $result = $simulator->simulate($sample, $reading, $fertilizer);
 
         $this->assertNotNull($result);
-        $this->assertGreaterThan(0.0, $result['ec_delta']);
-        $this->assertGreaterThan(1.5, $result['after_ec']);
-        $this->assertNotEmpty($result['salinity_warnings']);
+        $this->assertLessThan(0.0, $result['ph_delta']);
+        $this->assertLessThan(6.4, $result['after_ph']);
     }
 
-    public function test_returns_null_when_ph_and_ec_are_missing(): void
+    public function test_returns_null_when_ph_is_missing(): void
     {
         $simulator = app(PostFertilizerCropSimulator::class);
 
         $sample = new SoilSample(['soil_type' => 'Loamy']);
         $reading = new SensorReading([
             'ph' => null,
-            'ec' => null,
             'moisture' => 55.0,
             'moisture_unit' => '%',
             'temperature' => 27.0,
@@ -145,43 +142,13 @@ class PostFertilizerCropSimulatorTest extends TestCase
         $this->assertNull($simulator->simulate($sample, $reading, $fertilizer));
     }
 
-    public function test_null_ph_with_valid_ec_keeps_ph_delta_zero_without_inventing_ph(): void
-    {
-        $simulator = app(PostFertilizerCropSimulator::class);
-
-        $sample = new SoilSample(['soil_type' => 'Loamy']);
-        $reading = new SensorReading([
-            'ph' => null,
-            'ec' => 0.9,
-            'moisture' => 55.0,
-            'moisture_unit' => '%',
-            'temperature' => 27.0,
-        ]);
-        $fertilizer = new FertilizerRecommendation([
-            'predicted_fertilizer' => 'Compost',
-            'dose_kg_ha' => 150.0,
-            'split_schedule' => [
-                ['application_number' => 1, 'day_offset' => 0, 'dose_kg_ha' => 150.0],
-            ],
-        ]);
-
-        $result = $simulator->simulate($sample, $reading, $fertilizer);
-
-        $this->assertNotNull($result);
-        $this->assertNull($result['before_ph']);
-        $this->assertNull($result['after_ph']);
-        $this->assertSame(0.0, $result['ph_delta']);
-        $this->assertGreaterThan(0.0, $result['ec_delta']);
-    }
-
-    public function test_zero_dose_produces_zero_ph_and_ec_shifts(): void
+    public function test_zero_dose_produces_zero_ph_shift(): void
     {
         $simulator = app(PostFertilizerCropSimulator::class);
 
         $sample = new SoilSample(['soil_type' => 'Loamy']);
         $reading = new SensorReading([
             'ph' => 6.2,
-            'ec' => 1.1,
             'moisture' => 55.0,
             'moisture_unit' => '%',
             'temperature' => 26.0,
@@ -196,9 +163,7 @@ class PostFertilizerCropSimulatorTest extends TestCase
 
         $this->assertNotNull($result);
         $this->assertSame(0.0, $result['ph_delta']);
-        $this->assertSame(0.0, $result['ec_delta']);
         $this->assertEquals(6.2, $result['after_ph']);
-        $this->assertEquals(1.1, $result['after_ec']);
         $this->assertStringContainsString('Zero initial', $result['mechanism_note']);
     }
 

@@ -28,7 +28,6 @@ class StoreSensorReadingApiRequest extends FormRequest
             'ph' => ['nullable', 'numeric', 'between:0.0,14.0'],
             'moisture_percent' => ['nullable', 'numeric', 'between:0.0,100.0'],
             'temperature_c' => ['nullable', 'numeric', 'between:-10.0,60.0'],
-            'ec_ms_cm' => ['nullable', 'numeric', 'between:0.0,30.0'],
             'recorded_at' => ['nullable', 'date'],
         ];
     }
@@ -47,8 +46,6 @@ class StoreSensorReadingApiRequest extends FormRequest
             'moisture_percent.between' => 'The moisture percentage reading must be between 0.0% and 100.0%.',
             'temperature_c.numeric' => 'The temperature reading must be a valid numeric value.',
             'temperature_c.between' => 'The temperature reading must be between -10.0°C and 60.0°C.',
-            'ec_ms_cm.numeric' => 'The electrical conductivity (EC) reading must be a valid numeric value.',
-            'ec_ms_cm.between' => 'The electrical conductivity (EC) reading must be between 0.0 and 30.0 mS/cm.',
             'recorded_at.date' => 'The recorded_at parameter must be a valid ISO 8601 date timestamp.',
         ];
     }

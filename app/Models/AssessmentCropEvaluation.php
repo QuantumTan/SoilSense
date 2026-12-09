@@ -23,7 +23,6 @@ class AssessmentCropEvaluation extends Model
         'ph_status',
         'moisture_status',
         'temperature_status',
-        'ec_status',
         'recommendation_notes',
     ];
 

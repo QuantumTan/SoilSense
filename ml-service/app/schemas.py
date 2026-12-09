@@ -20,17 +20,11 @@ SOIL_TYPE_ALIASES: dict[str, SoilTypeLiteral] = {
 
 
 class PredictRequest(BaseModel):
-    """Input 4-sensor & crop/soil payload aligned with SoilSense telemetry."""
+    """Input 3-sensor & crop/soil payload aligned with SoilSense telemetry."""
 
     model_config = ConfigDict(str_strip_whitespace=True)
 
     ph: float = Field(..., ge=0.0, le=14.0, description="Soil pH [0.0, 14.0]")
-    ec: float = Field(
-        ...,
-        ge=0.0,
-        le=30.0,
-        description="Electrical conductivity in dS/m (mS/cm) [0.0, 30.0]",
-    )
     moisture: float = Field(..., ge=0.0, le=100.0, description="Calibrated soil moisture (%)")
     temperature: float = Field(..., ge=-10.0, le=60.0, description="Soil temperature (°C)")
     crop: str = Field(..., min_length=1, max_length=100, description="Target SoilSense crop name")

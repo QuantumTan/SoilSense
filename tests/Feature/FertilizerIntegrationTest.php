@@ -129,7 +129,6 @@ class FertilizerIntegrationTest extends TestCase
             'ph' => 5.2,
             'moisture_percent' => 52.0,
             'temperature_c' => 26.5,
-            'ec_ms_cm' => 1.35,
             'recorded_at' => Carbon::now()->toIso8601String(),
         ]);
 
@@ -142,6 +141,7 @@ class FertilizerIntegrationTest extends TestCase
             ->assertJsonPath('data.fertilizer_recommendation.rain_advisory.status', 'proceed');
 
         $measurements = $response->json('data.measurements');
+        $this->assertArrayNotHasKey('ec', $measurements);
         $this->assertArrayNotHasKey('nitrogen', $measurements);
         $this->assertArrayNotHasKey('phosphorus', $measurements);
         $this->assertArrayNotHasKey('potassium', $measurements);
@@ -162,11 +162,12 @@ class FertilizerIntegrationTest extends TestCase
             }
             $body = $request->data();
 
-            return !array_key_exists('n', $body)
+            return !array_key_exists('ec', $body)
+                && !array_key_exists('n', $body)
                 && !array_key_exists('p', $body)
                 && !array_key_exists('k', $body)
                 && $body['ph'] === 5.2
-                && $body['ec'] === 1.35;
+                && $body['moisture'] === 52.0;
         });
     }
 
@@ -382,7 +383,7 @@ class FertilizerIntegrationTest extends TestCase
             ->assertSee('Proceed with Application')
             ->assertSee(route('report.fertilizer.refresh', ['id' => 'SS-2025-016']), false)
             ->assertSee('Agronomic Advisory Disclaimer')
-            ->assertSee('4-sensor telemetry')
+            ->assertSee('3-sensor telemetry')
             ->assertSee('without laboratory N-P-K soil testing')
             ->assertDontSee('name="nitrogen"', false)
             ->assertDontSee('name="phosphorus"', false)

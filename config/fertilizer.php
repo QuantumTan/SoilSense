@@ -180,16 +180,14 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | Deterministic 4-Sensor Agronomic Fallback Rules (when ML Service is unavailable)
+    | Deterministic 3-Sensor Agronomic Fallback Rules (when ML Service is unavailable)
     |--------------------------------------------------------------------------
     | pH < ph_acidic -> Compost
     | pH > ph_alkaline -> Zinc Sulphate
-    | EC > ec_high -> Compost (avoid salt stress)
     | Default -> NPK (14-14-14)
     */
     'fallback_rules' => [
         'ph_acidic' => 5.5,
         'ph_alkaline' => 7.8,
-        'ec_high' => 2.5,
     ],
 ];

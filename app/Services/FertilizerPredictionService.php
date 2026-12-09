@@ -42,9 +42,9 @@ class FertilizerPredictionService
     }
 
     /**
-     * Predict recommended fertilizer class using SoilSense's 4 sensors (pH, EC, moisture, temperature)
+     * Predict recommended fertilizer class using SoilSense's 3 sensors (pH, moisture, temperature)
      * plus crop and soil type via the FastAPI ML service, falling back deterministically to
-     * 4-sensor agronomic rules on incomplete/uncalibrated telemetry or transport/auth/confidence issues.
+     * 3-sensor agronomic rules on incomplete/uncalibrated telemetry or transport/auth/confidence issues.
      *
      * @throws InvalidArgumentException When crop is empty or sensor values are outside physical bounds.
      */
@@ -66,22 +66,22 @@ class FertilizerPredictionService
             $soilType ?? ($sample !== null ? $sample->soil_type : $reading->soilSample?->soil_type)
         );
 
-        // Missing 4-sensor telemetry -> deterministic 4-sensor rule fallback (no HTTP call)
-        if ($reading->ph === null || $reading->ec === null || $reading->moisture === null || $reading->temperature === null) {
+        // Missing 3-sensor telemetry -> deterministic 3-sensor rule fallback (no HTTP call)
+        if ($reading->ph === null || $reading->moisture === null || $reading->temperature === null) {
             return $this->buildFallbackPrediction(
                 $reading,
                 $cropMappedFrom,
-                'Incomplete 4-sensor telemetry (pH, EC, calibrated moisture, and temperature are required for ML inference); using deterministic 4-sensor rule fallback.'
+                'Incomplete 3-sensor telemetry (pH, calibrated moisture, and temperature are required for ML inference); using deterministic 3-sensor rule fallback.'
             );
         }
 
-        // Uncalibrated moisture -> deterministic 4-sensor rule fallback (no HTTP call)
+        // Uncalibrated moisture -> deterministic 3-sensor rule fallback (no HTTP call)
         if (!$this->cropSuitabilityService->isMoistureCalibrated($reading)) {
             $unit = $reading->moisture_unit ?: 'unspecified';
             return $this->buildFallbackPrediction(
                 $reading,
                 $cropMappedFrom,
-                "Uncalibrated soil moisture ({$unit}) cannot be sent for ML fertilizer prediction; using deterministic 4-sensor rule fallback."
+                "Uncalibrated soil moisture ({$unit}) cannot be sent for ML fertilizer prediction; using deterministic 3-sensor rule fallback."
             );
         }
 
@@ -114,13 +114,12 @@ class FertilizerPredictionService
             return $this->buildFallbackPrediction(
                 $reading,
                 $cropMappedFrom,
-                'ML service is temporarily cooling down after a prior failure; using deterministic 4-sensor rule fallback.'
+                'ML service is temporarily cooling down after a prior failure; using deterministic 3-sensor rule fallback.'
             );
         }
 
         $payload = [
             'ph' => (float) $reading->ph,
-            'ec' => (float) $reading->ec,
             'moisture' => $moisture,
             'temperature' => (float) $reading->temperature,
             'crop' => $mappedCrop,
@@ -163,7 +162,7 @@ class FertilizerPredictionService
             return $this->buildFallbackPrediction(
                 $reading,
                 $cropMappedFrom,
-                'ML fertilizer service connection timed out or could not be reached; using deterministic 4-sensor rule fallback.'
+                'ML fertilizer service connection timed out or could not be reached; using deterministic 3-sensor rule fallback.'
             );
         } catch (\Throwable $e) {
             Log::error('Unexpected error calling fertilizer ML service', [
@@ -181,7 +180,7 @@ class FertilizerPredictionService
             return $this->buildFallbackPrediction(
                 $reading,
                 $cropMappedFrom,
-                'ML fertilizer service encountered an unexpected error; using deterministic 4-sensor rule fallback.'
+                'ML fertilizer service encountered an unexpected error; using deterministic 3-sensor rule fallback.'
             );
         }
 
@@ -271,7 +270,7 @@ class FertilizerPredictionService
     }
 
     /**
-     * Validate physical bounds for any present 4-sensor measurements.
+     * Validate physical bounds for any present 3-sensor measurements.
      */
     protected function validatePhysicalBounds(SensorReading $reading): void
     {
@@ -279,13 +278,6 @@ class FertilizerPredictionService
             $ph = (float) $reading->ph;
             if ($ph < 0.0 || $ph > 14.0) {
                 throw new InvalidArgumentException('Soil pH must be within physical bounds (0–14).');
-            }
-        }
-
-        if ($reading->ec !== null) {
-            $ec = (float) $reading->ec;
-            if ($ec < 0.0 || $ec > 30.0) {
-                throw new InvalidArgumentException('Electrical conductivity must be within physical bounds (0–30 mS/cm).');
             }
         }
 
@@ -346,7 +338,7 @@ class FertilizerPredictionService
     }
 
     /**
-     * Compute a deterministic 4-sensor agronomic rule-based fallback prediction with ranked top_predictions.
+     * Compute a deterministic 3-sensor agronomic rule-based fallback prediction with ranked top_predictions.
      */
     public function predictWithRuleFallback(SensorReading $reading, string $crop, string $reason): array
     {
@@ -363,10 +355,8 @@ class FertilizerPredictionService
         $rules = config('fertilizer.fallback_rules', []);
         $phAcidic = (float) ($rules['ph_acidic'] ?? 5.5);
         $phAlkaline = (float) ($rules['ph_alkaline'] ?? 7.8);
-        $ecHigh = (float) ($rules['ec_high'] ?? 2.5);
 
         $ph = $reading->ph !== null ? (float) $reading->ph : null;
-        $ec = $reading->ec !== null ? (float) $reading->ec : null;
 
         $matchedConditions = [];
         if ($ph !== null && $ph < $phAcidic) {
@@ -374,9 +364,6 @@ class FertilizerPredictionService
         }
         if ($ph !== null && $ph > $phAlkaline) {
             $matchedConditions[] = 'Zinc Sulphate';
-        }
-        if ($ec !== null && $ec > $ecHigh) {
-            $matchedConditions[] = 'Compost';
         }
 
         $matchedConditions = array_values(array_unique($matchedConditions));

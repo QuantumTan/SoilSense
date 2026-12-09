@@ -1,6 +1,6 @@
 # SoilSense — IoT Soil Assessment, Crop Suitability & Fertilizer Recommendation Platform
 
-SoilSense is an academic IoT and agronomic decision-support platform that ingests 4-channel soil telemetry (`pH`, `Moisture % VWC`, `Temperature °C`, and `Electrical Conductivity mS/cm`) from an ESP32 node, evaluates soil suitability against 40 documented crop profiles, predicts candidate crops and fertilizer types via a FastAPI scikit-learn microservice, and integrates 72-hour rainfall screening and 30-day seasonal climate context from Open-Meteo.
+SoilSense is an academic IoT and agronomic decision-support platform that ingests 3-channel soil telemetry (`pH`, `Moisture % VWC`, and `Temperature °C`) from an ESP32 node, evaluates soil suitability against 40 documented crop profiles, predicts candidate crops and fertilizer types via a FastAPI scikit-learn microservice, and integrates 72-hour rainfall screening and 30-day seasonal climate context from Open-Meteo.
 
 ---
 
@@ -9,11 +9,10 @@ SoilSense is an academic IoT and agronomic decision-support platform that ingest
 - **Database**: SQLite (default, WAL mode + `IMMEDIATE` transaction locking + 10s `busy_timeout`) with optional MySQL / MariaDB support
 - **Frontend**: Blade templates, custom CSS, Vite 7, Chart.js (lazy-loaded), Vitest + jsdom
 - **ML Microservice**: Python 3.12, FastAPI, scikit-learn (`ml-service/`)
-- **IoT Hardware**: ESP32 (`firmware/SoilSense_ESP32.ino`) with 4 soil sensors:
+- **IoT Hardware**: ESP32 (`firmware/SoilSense_ESP32.ino`) with 3 soil sensors:
   - Soil pH (`0–14`)
   - Soil Moisture (`% VWC` when gravimetrically calibrated, or `raw index`)
   - Soil Temperature (`°C`, `-10` to `60`)
-  - Electrical Conductivity (`EC` in `mS/cm`, `0–30`)
 
 ---
 
@@ -28,10 +27,10 @@ SoilSense is an academic IoT and agronomic decision-support platform that ingest
 3. **40-Crop Suitability & Farm Locator**:
    - 40 Philippine and Southeast Asian crops (`database/seeders/CropSeeder.php`) backed by FAO EcoCrop, FAO Paper 29, DA-BAR, PhilRice, PCAARRD, and CIP guidelines, with local self-hosted crop imagery in `public/images/crops/`.
    - Interactive Farm Locator (`Open-Meteo Geocoding` + `OpenStreetMap Nominatim` reverse geocoding + browser Geolocation) across `/analysis`, `/crops`, and `/report/{id}`.
-4. **ML Crop & Fertilizer Decision Support (4-Sensor, No N-P-K)**:
-   - **ML Soil & Climate Crop Prediction (`/predict-crop`)**: Predicts Top-3 crops from measured soil pH and 30-day Open-Meteo Archive seasonal climate, validated against SoilSense FAO/EcoCrop guardrails for EC, pH, moisture, and temperature.
-   - **Fertilizer Recommendation (`/predict`)**: Classifies recommended fertilizer grade (`Urea`, `DAP`, `MOP`, `SSP`, `NPK`, `Compost`, `Zinc Sulphate`) from 6 features (`pH`, `EC`, `moisture`, `temperature`, `crop`, `soil_type`), paired with deterministic crop-baseline `kg/ha` targets for all 40 crops, split application schedules, 72-hour Open-Meteo Rain Guard (`proceed` / `delay` / `manual_check`), and deterministic 4-sensor rule fallback.
-   - **Post-Fertilizer Crop Suitability Simulator**: Models short-term pH buffering and root-zone EC shifts for the initial recommended dose.
+4. **ML Crop & Fertilizer Decision Support (3-Sensor, No N-P-K)**:
+   - **ML Soil & Climate Crop Prediction (`/predict-crop`)**: Predicts Top-3 crops from measured soil pH and 30-day Open-Meteo Archive seasonal climate, validated against SoilSense FAO/EcoCrop guardrails for pH, moisture, and temperature.
+   - **Fertilizer Recommendation (`/predict`)**: Classifies recommended fertilizer grade (`Urea`, `DAP`, `MOP`, `SSP`, `NPK`, `Compost`, `Zinc Sulphate`) from 5 features (`pH`, `moisture`, `temperature`, `crop`, `soil_type`), paired with deterministic crop-baseline `kg/ha` targets for all 40 crops, split application schedules, 72-hour Open-Meteo Rain Guard (`proceed` / `delay` / `manual_check`), and deterministic 3-sensor rule fallback.
+   - **Post-Fertilizer Crop Suitability Simulator**: Models short-term pH buffering shifts for the initial recommended dose.
 5. **Data Export & Reporting**:
    - Printable assessment reports, historical 4-sensor Chart.js trend lines (`/history`), formula-safe CSV exports (`/settings/export/samples`, `/settings/export/crops`), and profile avatar storage (`/storage/avatars/`).
 
@@ -101,7 +100,7 @@ docker compose up --build
 ### IoT Ingestion
 | Method | Endpoint | Auth | Description |
 | :--- | :--- | :--- | :--- |
-| `POST` | `/api/v1/readings` | Device Bearer / `X-Device-Token` | Ingest 4-sensor ESP32 telemetry (`pH`, `moisture_percent`, `temperature_c`, `ec_ms_cm`) |
+| `POST` | `/api/v1/readings` | Device Bearer / `X-Device-Token` | Ingest 3-sensor ESP32 telemetry (`pH`, `moisture_percent`, `temperature_c`) |
 
 ### Mobile Auth & Endpoints (`/api/v1/mobile/*`)
 | Method | Endpoint | Auth | Description |
@@ -113,7 +112,7 @@ docker compose up --build
 | `GET` | `/api/v1/mobile/dashboard` | `auth:sanctum` | User measurement cards, device status, crops, recent samples |
 | `GET` | `/api/v1/mobile/telemetry/latest` | `auth:sanctum` | Latest sensor reading owned by user |
 | `GET` | `/api/v1/mobile/telemetry/history` | `auth:sanctum` | Telemetry history series for mobile charts |
-| `GET` | `/api/v1/mobile/crops` | `auth:sanctum` | 40-crop catalog with pH, moisture, temperature (`min_temperature`/`max_temperature`), and EC bounds |
+| `GET` | `/api/v1/mobile/crops` | `auth:sanctum` | 40-crop catalog with pH, moisture, and temperature (`min_temperature`/`max_temperature`) bounds |
 | `GET` | `/api/v1/mobile/crops/{name}` | `auth:sanctum` | Crop detail profile and agronomic thresholds |
 | `GET` | `/api/v1/mobile/samples` | `auth:sanctum` | Paginated user soil samples |
 | `POST` | `/api/v1/mobile/samples` | `auth:sanctum` | Store soil sample and trigger assessment + recommendations |
@@ -134,7 +133,7 @@ docker compose up --build
 ```text
 +-------------------------------------------------------------------+
 |  Telemetry & Inputs (4 Hardware Sensors, No N-P-K)                |
-|  - ESP32 Node (POST /api/v1/readings: pH, moisture, temp, EC)     |
+|  - ESP32 Node (POST /api/v1/readings: pH, moisture, temp)         |
 |  - Web UI (/analysis, /report/{id}, /crops Farm Locator)          |
 |  - Flutter Mobile App (/api/v1/mobile/* via Sanctum Bearer token) |
 +---------------------------------+---------------------------------+
@@ -222,7 +221,7 @@ pytest -v tests
 ---
 
 ## Agronomic Disclaimer
-SoilSense outputs are preliminary decision-support advisories derived from 4-channel in-situ sensor measurements (`pH`, `Moisture`, `Temperature`, `EC` in `mS/cm`), literature thresholds, and regional weather data without laboratory soil N-P-K testing. Always validate crop selection, fertilizer products, application rates, and timing with an accredited soil laboratory or local agronomist.
+SoilSense outputs are preliminary decision-support advisories derived from 3-channel in-situ sensor measurements (`pH`, `Moisture`, `Temperature`), literature thresholds, and regional weather data without laboratory soil N-P-K testing. Always validate crop selection, fertilizer products, application rates, and timing with an accredited soil laboratory or local agronomist.
 
 ## License
 Academic and open-source project.

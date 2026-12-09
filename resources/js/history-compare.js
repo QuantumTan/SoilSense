@@ -16,7 +16,6 @@ export function renderSampleCompareTable(compareTable, selectedRows, baseOrigin 
         ['Soil pH', s1.ph, s2.ph],
         ['Soil Moisture', s1.moisture, s2.moisture],
         ['Soil Temperature', s1.temperature, s2.temperature],
-        ['Salinity (EC)', s1.ec, s2.ec],
         ['Recommended Fertilizer', s1.fertilizer || 'Not generated', s2.fertilizer || 'Not generated'],
         ['Valid Data', s1.valid_count, s2.valid_count],
         ['Assessment Status', s1.assessment, s2.assessment],

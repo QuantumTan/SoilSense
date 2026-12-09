@@ -35,7 +35,7 @@ class CropRecommendationServiceTest extends TestCase
         Config::set('crop_ml.climate.open_meteo_archive_url', 'https://archive-api.open-meteo.test/v1/archive');
     }
 
-    public function test_applies_fao_ec_and_ph_guardrails_and_maps_maize_to_sweet_corn_catalog(): void
+    public function test_applies_fao_ph_and_moisture_guardrails_and_maps_maize_to_sweet_corn_catalog(): void
     {
         Http::fake([
             'https://archive-api.open-meteo.test/*' => Http::response([
@@ -70,12 +70,10 @@ class CropRecommendationServiceTest extends TestCase
             'assessment_status' => 'reviewed',
         ]);
 
-        // High EC (2.6 mS/cm) exceeds Sweet Corn max_ec (2.5) & kidneybeans max_ec (1.0), while Cotton (7.7) aligns
+        // High soil pH (7.6) exceeds Sweet Corn max_ph (7.0) & kidneybeans max_ph (7.0), while Cotton (8.0) aligns
         $reading = SensorReading::create([
             'soil_sample_id' => $sample->id,
-            'ph' => 6.4,
-            'ec' => 2.6,
-            'ec_unit' => 'mS/cm',
+            'ph' => 7.6,
             'moisture' => 52.0,
             'moisture_unit' => '% VWC',
             'temperature' => 25.0,
@@ -92,7 +90,7 @@ class CropRecommendationServiceTest extends TestCase
         $this->assertSame('Sweet Corn (Maize)', $rec->predicted_crop);
         $this->assertSame('Sweet Corn', $rec->top_predictions[0]['catalog_crop_name']);
         $this->assertSame('conflict', $rec->top_predictions[0]['guardrail_status']);
-        $this->assertStringContainsString('EC 2.60 mS/cm', $rec->top_predictions[0]['conflict_reasons'][0]);
+        $this->assertStringContainsString('Soil pH 7.6', $rec->top_predictions[0]['conflict_reasons'][0]);
         // AUD-35: kidneybeans is no longer mis-aliased to String Beans
         $this->assertNull($rec->top_predictions[1]['catalog_crop_name']);
         $this->assertSame('conflict', $rec->top_predictions[1]['guardrail_status']);
@@ -124,12 +122,10 @@ class CropRecommendationServiceTest extends TestCase
 
         $reading = SensorReading::create([
             'soil_sample_id' => $sample->id,
-            'ph' => 4.2,
-            'ec' => 5.0,
-            'ec_unit' => 'mS/cm',
+            'ph' => 3.5,
             'moisture' => 55.0,
             'moisture_unit' => '% VWC',
-            'temperature' => 26.0,
+            'temperature' => 45.0,
             'is_valid' => true,
             'recorded_at' => now(),
             'data_source' => 'live',

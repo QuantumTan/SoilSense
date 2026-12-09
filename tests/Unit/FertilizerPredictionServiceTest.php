@@ -38,7 +38,6 @@ class FertilizerPredictionServiceTest extends TestCase
     {
         return new SensorReading(array_merge([
             'ph' => 6.4,
-            'ec' => 1.2,
             'moisture' => 45.0,
             'moisture_unit' => '% VWC',
             'temperature' => 26.5,
@@ -46,7 +45,7 @@ class FertilizerPredictionServiceTest extends TestCase
         ], $overrides));
     }
 
-    public function test_calls_fastapi_ml_service_with_4_sensor_payload_api_key_and_crop_alias_mapping(): void
+    public function test_calls_fastapi_ml_service_with_3_sensor_payload_api_key_and_crop_alias_mapping(): void
     {
         Http::fake([
             'http://ml.soilsense.test/predict' => Http::response([
@@ -58,7 +57,7 @@ class FertilizerPredictionServiceTest extends TestCase
                     ['fertilizer' => 'NPK', 'probability' => 0.06],
                     ['fertilizer' => 'Zinc Sulphate', 'probability' => 0.03],
                 ],
-                'model_version' => 'rf-4sensor-v1.0',
+                'model_version' => 'rf-3sensor-v1.0',
                 'crop_mapped_from' => 'Sweet Corn',
                 'warnings' => [],
             ], 200),
@@ -75,13 +74,13 @@ class FertilizerPredictionServiceTest extends TestCase
             return $request->url() === 'http://ml.soilsense.test/predict'
                 && $request->hasHeader('X-API-KEY', 'test-ml-api-key')
                 && $request->hasHeader('Accept', 'application/json')
+                && !array_key_exists('ec', $body)
                 && !array_key_exists('n', $body)
                 && !array_key_exists('p', $body)
                 && !array_key_exists('k', $body)
                 && $body['crop'] === 'Maize'
                 && $body['soil_type'] === 'Clay'
                 && $body['ph'] === 5.1
-                && $body['ec'] === 1.2
                 && $body['moisture'] === 45.0
                 && $body['temperature'] === 26.5;
         });
@@ -90,7 +89,7 @@ class FertilizerPredictionServiceTest extends TestCase
         $this->assertNull($result['fallback_reason']);
         $this->assertSame('Compost', $result['predicted_fertilizer']);
         $this->assertEquals(0.91, $result['confidence']);
-        $this->assertSame('rf-4sensor-v1.0', $result['model_version']);
+        $this->assertSame('rf-3sensor-v1.0', $result['model_version']);
         $this->assertSame('Sweet Corn', $result['crop_mapped_from']);
         $this->assertCount(3, $result['top_predictions']);
     }
@@ -124,17 +123,17 @@ class FertilizerPredictionServiceTest extends TestCase
         Http::assertNothingSent();
     }
 
-    public function test_missing_4_sensor_fields_use_rule_fallback_without_calling_ml(): void
+    public function test_missing_3_sensor_fields_use_rule_fallback_without_calling_ml(): void
     {
         Http::fake();
 
-        $missingEc = $this->makeValidReading(['ec' => null, 'ph' => 6.4]);
-        $result = $this->service->predict($missingEc, 'Tomato');
+        $missingTemp = $this->makeValidReading(['temperature' => null, 'ph' => 6.4]);
+        $result = $this->service->predict($missingTemp, 'Tomato');
 
         $this->assertTrue($result['fallback_used']);
         $this->assertSame(FertilizerPredictionService::FALLBACK_MODEL_VERSION, $result['model_version']);
         $this->assertSame('NPK', $result['predicted_fertilizer']);
-        $this->assertStringContainsString('Incomplete 4-sensor telemetry', (string) $result['fallback_reason']);
+        $this->assertStringContainsString('Incomplete 3-sensor telemetry', (string) $result['fallback_reason']);
 
         Http::assertNothingSent();
     }
@@ -151,12 +150,12 @@ class FertilizerPredictionServiceTest extends TestCase
             $this->assertStringContainsString('Soil pH', $e->getMessage());
         }
 
-        $invalidEc = $this->makeValidReading(['ec' => -1.0]);
+        $invalidTemp = $this->makeValidReading(['temperature' => 85.0]);
         try {
-            $this->service->predict($invalidEc, 'Tomato');
-            $this->fail('Expected InvalidArgumentException for negative EC');
+            $this->service->predict($invalidTemp, 'Tomato');
+            $this->fail('Expected InvalidArgumentException for out-of-bounds temperature');
         } catch (InvalidArgumentException $e) {
-            $this->assertStringContainsString('Electrical conductivity', $e->getMessage());
+            $this->assertStringContainsString('Soil temperature', $e->getMessage());
         }
 
         Http::assertNothingSent();
@@ -250,8 +249,7 @@ class FertilizerPredictionServiceTest extends TestCase
         ]);
 
         $reading = $this->makeValidReading([
-            'ph' => 6.6,
-            'ec' => 3.1,
+            'ph' => 5.2,
         ]);
 
         $result = $this->service->predict($reading, 'Tomato');
@@ -262,16 +260,15 @@ class FertilizerPredictionServiceTest extends TestCase
         $this->assertStringContainsString('below threshold', (string) $result['fallback_reason']);
     }
 
-    public function test_deterministic_fallback_covers_all_4_sensor_agronomic_rule_branches(): void
+    public function test_deterministic_fallback_covers_all_3_sensor_agronomic_rule_branches(): void
     {
         Config::set('fertilizer.ml_service.api_key', '');
         Http::fake();
 
         $cases = [
-            ['overrides' => ['ph' => 5.4, 'ec' => 1.0], 'expected' => 'Compost'],
-            ['overrides' => ['ph' => 7.9, 'ec' => 1.0], 'expected' => 'Zinc Sulphate'],
-            ['overrides' => ['ph' => 6.5, 'ec' => 2.6], 'expected' => 'Compost'],
-            ['overrides' => ['ph' => 6.5, 'ec' => 1.2], 'expected' => 'NPK'],
+            ['overrides' => ['ph' => 5.4], 'expected' => 'Compost'],
+            ['overrides' => ['ph' => 7.9], 'expected' => 'Zinc Sulphate'],
+            ['overrides' => ['ph' => 6.5], 'expected' => 'NPK'],
         ];
 
         foreach ($cases as $case) {

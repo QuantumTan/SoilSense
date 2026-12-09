@@ -23,10 +23,9 @@ class CropSuitabilityService
     // Relative Parameter Scoring Weights for Evaluated Parameters
     // Formula: Score = SUM(Weight_i * FactorScore_i) / SUM(Weight_i)
     // Note: Weights only apply to evaluated, valid parameters. Missing readings are never assigned points.
-    public const WEIGHT_PH = 0.45;
-    public const WEIGHT_EC = 0.25;
-    public const WEIGHT_MOISTURE = 0.15;
-    public const WEIGHT_TEMP = 0.15;
+    public const WEIGHT_PH = 0.60;
+    public const WEIGHT_MOISTURE = 0.20;
+    public const WEIGHT_TEMP = 0.20;
 
     /**
      * Evaluate a single crop against sensor reading data and quality audit metadata.
@@ -54,7 +53,7 @@ class CropSuitabilityService
         if (!$reading || $usableCount < 2) {
             return $this->buildInsufficientDataResult(
                 $crop,
-                ['Fewer than 2 usable sensor parameters were recorded. Meaningful comparison requires at least baseline pH and EC or temperature.'],
+                ['Fewer than 2 usable sensor parameters were recorded. Meaningful comparison requires at least baseline pH and moisture or temperature.'],
                 ['Soil sample measurements missing or incomplete']
             );
         }
@@ -116,45 +115,7 @@ class CropSuitabilityService
         }
 
         // -------------------------------------------------------------
-        // 2. Evaluate Electrical Conductivity (EC / Salinity)
-        // -------------------------------------------------------------
-        // Agronomic Rule: Do NOT treat EC as a direct measurement of all soil nutrients.
-        $ecStatus = 'missing';
-        if ($reading->ec === null) {
-            $ecStatus = 'missing';
-            $missingMeasurements[] = 'Electrical Conductivity (EC / Salinity)';
-            $limitingFactors[] = 'Electrical conductivity (EC) was not measured; salinity-related yield risk cannot be evaluated.';
-        } elseif ($reading->ec < 0.0 || $reading->ec > 30.0) {
-            $ecStatus = 'invalid';
-            $limitingFactors[] = "Measured EC ({$reading->ec}) is outside physical range (0–30 mS/cm) and flagged as invalid.";
-            $hasSevereLimiting = true;
-        } else {
-            $evaluatedParameters[] = 'Electrical Conductivity';
-            $ec = (float) $reading->ec;
-            $maxEc = $req->max_ec !== null ? (float) $req->max_ec : null;
-
-            if ($maxEc !== null) {
-                $evaluatedWeights += self::WEIGHT_EC;
-
-                if ($ec <= $maxEc) {
-                    $ecStatus = 'tolerable';
-                    $weightedPoints += (self::WEIGHT_EC * 100.0);
-                    $supportingFactors[] = "Electrical conductivity {$ec} {$req->ec_unit} is within safe salinity tolerance (threshold <= {$maxEc} {$req->ec_unit}). (Note: EC indicates soluble salts/salinity risk, not individual N-P-K nutrient abundance).";
-                } else {
-                    $ecStatus = 'limiting';
-                    $weightedPoints += (self::WEIGHT_EC * 15.0);
-                    $hasLimiting = true;
-                    $hasSevereLimiting = true;
-                    $limitingFactors[] = "Electrical conductivity {$ec} {$req->ec_unit} exceeds safe salinity tolerance limit ({$maxEc} {$req->ec_unit}) — risk of osmotic root stress, stunted vegetative growth, and leaf burn.";
-                }
-            } else {
-                $ecStatus = 'tolerable';
-                $supportingFactors[] = "Electrical conductivity measured at {$ec} {$req->ec_unit}; no specific salinity threshold is published for this crop.";
-            }
-        }
-
-        // -------------------------------------------------------------
-        // 3. Evaluate Soil Moisture
+        // 2. Evaluate Soil Moisture
         // -------------------------------------------------------------
         // Agronomic Rule: Do not assume raw sensor values are calibrated.
         // Do not infer moisture percentage from raw ADC values.
@@ -284,11 +245,10 @@ class CropSuitabilityService
         }
 
         // Evidence completeness computation
-        $confidencePct = round(($usableCount / 4) * 100);
+        $confidencePct = round(($usableCount / 3) * 100);
         $confidenceLabel = match (true) {
-            $usableCount >= 4 => 'High Evidence Completeness (4/4 parameters evaluated)',
-            $usableCount === 3 => 'Moderate Evidence Completeness (3/4 parameters evaluated)',
-            $usableCount === 2 => 'Preliminary Evidence Completeness (2/4 parameters evaluated)',
+            $usableCount >= 3 => 'High Evidence Completeness (3/3 parameters evaluated)',
+            $usableCount === 2 => 'Moderate Evidence Completeness (2/3 parameters evaluated)',
             default => 'Insufficient Evidence (< 2 parameters)',
         };
 
@@ -301,10 +261,6 @@ class CropSuitabilityService
 
         if (!$isCalibrated && $reading->moisture !== null) {
             $recommendedFollowUp[] = 'Soil-specific gravimetric calibration for the capacitive moisture probe.';
-        }
-
-        if ($reading->ec === null) {
-            $recommendedFollowUp[] = 'Laboratory 1:5 soil:water suspension electrical conductivity test to confirm salinity safety.';
         }
 
         if ($phStatus === 'limiting') {
@@ -337,7 +293,6 @@ class CropSuitabilityService
             'ph_status' => $phStatus,
             'moisture_status' => $moistureStatus,
             'temperature_status' => $tempStatus,
-            'ec_status' => $ecStatus,
             'recommended_follow_up_tests' => $recommendedFollowUp,
             'source_citation' => $req->source_citation ?? 'FAO Reference Guidelines',
             'source_url' => $req->source_url,
@@ -405,9 +360,6 @@ class CropSuitabilityService
         if ($reading->temperature !== null && $reading->temperature >= -10.0 && $reading->temperature <= 60.0) {
             $count++;
         }
-        if ($reading->ec !== null && $reading->ec >= 0.0 && $reading->ec <= 30.0) {
-            $count++;
-        }
         if ($reading->moisture !== null && $this->isMoistureCalibrated($reading) && $reading->moisture >= 0.0 && $reading->moisture <= 100.0) {
             $count++;
         }
@@ -460,9 +412,8 @@ class CropSuitabilityService
             'ph_status' => 'unknown',
             'moisture_status' => 'unknown',
             'temperature_status' => 'unknown',
-            'ec_status' => 'missing',
             'recommended_follow_up_tests' => [
-                'Record valid soil pH and electrical conductivity sensor readings.',
+                'Record valid soil pH, temperature, and moisture sensor readings.',
                 'Obtain certified agricultural laboratory soil test.',
             ],
             'source_citation' => $crop->requirements?->source_citation ?? 'Pending Citation',

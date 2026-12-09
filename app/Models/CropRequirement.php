@@ -27,8 +27,6 @@ class CropRequirement extends Model
         'max_temperature',
         'optimal_temperature_min',
         'optimal_temperature_max',
-        'max_ec',
-        'ec_unit',
         'source_citation',
         'source_url',
         'applicability_notes',
@@ -48,7 +46,6 @@ class CropRequirement extends Model
         'max_temperature' => 'float',
         'optimal_temperature_min' => 'float',
         'optimal_temperature_max' => 'float',
-        'max_ec' => 'float',
     ];
 
     public function crop(): BelongsTo

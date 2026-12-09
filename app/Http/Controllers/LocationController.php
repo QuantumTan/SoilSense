@@ -133,7 +133,6 @@ class LocationController extends Controller
             $reading->ph !== null
             || $reading->moisture !== null
             || $reading->temperature !== null
-            || $reading->ec !== null
         );
 
         if (!$hasUsableTelemetry) {

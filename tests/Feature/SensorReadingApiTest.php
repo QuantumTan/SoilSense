@@ -107,11 +107,10 @@ class SensorReadingApiTest extends TestCase
                         'ph' => ['value' => 6.35, 'valid' => true],
                         'moisture' => ['value' => 52.0, 'unit' => '% VWC', 'calibrated' => true],
                         'temperature' => ['value' => 26.5, 'unit' => '°C', 'valid' => true],
-                        'ec' => ['value' => 1.45, 'unit' => 'mS/cm', 'valid' => true],
                     ],
                     'data_quality' => [
-                        'usable_parameters_count' => 4,
-                        'total_parameters' => 4,
+                        'usable_parameters_count' => 3,
+                        'total_parameters' => 3,
                     ],
                     'assessment' => [
                         'triggered' => true,
@@ -123,7 +122,6 @@ class SensorReadingApiTest extends TestCase
             'ph' => 6.35,
             'moisture' => 52.00,
             'temperature' => 26.50,
-            'ec' => 1.45,
         ]);
 
         $device = IotDevice::where('device_uid', $this->deviceUid)->firstOrFail();
@@ -151,11 +149,8 @@ class SensorReadingApiTest extends TestCase
 
         $reading = SensorReading::latest('id')->firstOrFail();
         $this->assertNull($reading->moisture);
-        $this->assertNull($reading->ec);
         $this->assertNotSame(0, $reading->moisture);
         $this->assertNotSame(0.0, $reading->moisture);
-        $this->assertNotSame(0, $reading->ec);
-        $this->assertNotSame(0.0, $reading->ec);
     }
 
     public function test_invalid_types_and_ranges_are_rejected(): void
@@ -314,7 +309,7 @@ class SensorReadingApiTest extends TestCase
 
         $sample = SoilSample::where('sample_code', $this->sampleCode)->firstOrFail();
         $this->assertNotNull($sample->latestAssessment);
-        $this->assertEquals(4, $sample->latestAssessment->usable_parameters_count);
+        $this->assertEquals(3, $sample->latestAssessment->usable_parameters_count);
     }
 
     public function test_assessment_is_not_triggered_with_insufficient_parameters(): void

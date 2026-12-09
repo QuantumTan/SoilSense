@@ -50,7 +50,6 @@ export function renderCropCompareTable(compareTable, selectedCrops) {
         { label: 'Soil pH range', key: 'ph' },
         { label: 'Temperature range', key: 'temp' },
         { label: 'Moisture range', key: 'moisture' },
-        { label: 'Max salinity (EC)', key: 'ec' },
         { label: 'Supporting factors', key: 'support' },
         { label: 'Limiting factors', key: 'limit' },
     ];

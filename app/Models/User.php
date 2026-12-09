@@ -18,7 +18,6 @@ class User extends Authenticatable
     public const DEFAULT_PREFERENCES = [
         'temp_unit' => 'C',
         'moisture_unit' => '% VWC',
-        'ec_unit' => 'mS/cm',
         'ph_precision' => '1',
         'default_location' => 'Demo Farm, Laguna',
         'default_testing_method' => 'Sensor Probe + DA Lab',

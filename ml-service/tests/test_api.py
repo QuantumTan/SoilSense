@@ -43,13 +43,12 @@ def api_client() -> Iterator[TestClient]:
 def test_predict_request_schema_has_no_npk_fields() -> None:
     assert set(PredictRequest.model_fields.keys()) == {
         "ph",
-        "ec",
         "moisture",
         "temperature",
         "crop",
         "soil_type",
     }
-    for forbidden in ("n", "p", "k", "nitrogen", "phosphorus", "potassium"):
+    for forbidden in ("ec", "n", "p", "k", "nitrogen", "phosphorus", "potassium"):
         assert forbidden not in PredictRequest.model_fields
 
 
@@ -113,7 +112,6 @@ def test_model_info_payload(api_client: TestClient) -> None:
     assert body["task"] == "fertilizer_classification_only"
     assert body["features"] == [
         "Soil_pH",
-        "Electrical_Conductivity",
         "Soil_Moisture",
         "Temperature",
         "Crop_Type",
@@ -276,7 +274,6 @@ def test_predict_boundary_values_and_domain_warnings(api_client: TestClient) -> 
         headers={"X-API-KEY": "test-secret-key-123"},
         json={
             "ph": 0.0,
-            "ec": 30.0,
             "moisture": 100.0,
             "temperature": 60.0,
             "crop": "Tomato",
@@ -285,7 +282,7 @@ def test_predict_boundary_values_and_domain_warnings(api_client: TestClient) -> 
     assert resp.status_code == 200
     body = resp.json()
     assert len(body["top_predictions"]) == 3
-    assert any("Electrical_Conductivity" in w for w in body["warnings"])
+    assert any("Soil_Moisture" in w for w in body["warnings"])
     assert any("Soil_pH" in w for w in body["warnings"])
 
 
@@ -376,17 +373,15 @@ def test_low_confidence_threshold_non_finite_falls_back_to_default(
 @pytest.mark.parametrize(
     "bad_payload",
     [
-        {"ph": -0.1, "ec": 1.0, "moisture": 30, "temperature": 25, "crop": "Tomato"},
-        {"ph": 14.5, "ec": 1.0, "moisture": 30, "temperature": 25, "crop": "Tomato"},
-        {"ph": 6.5, "ec": -0.5, "moisture": 30, "temperature": 25, "crop": "Tomato"},
-        {"ph": 6.5, "ec": 31.0, "moisture": 30, "temperature": 25, "crop": "Tomato"},
-        {"ph": 6.5, "ec": 1.0, "moisture": -1, "temperature": 25, "crop": "Tomato"},
-        {"ph": 6.5, "ec": 1.0, "moisture": 105, "temperature": 25, "crop": "Tomato"},
-        {"ph": 6.5, "ec": 1.0, "moisture": 30, "temperature": -11, "crop": "Tomato"},
-        {"ph": 6.5, "ec": 1.0, "moisture": 30, "temperature": 65, "crop": "Tomato"},
-        {"ph": 6.5, "ec": 1.0, "moisture": 30, "temperature": 25, "crop": "   "},
-        {"ph": 6.5, "ec": 1.0, "moisture": 30, "temperature": 25, "crop": "Tomato", "soil_type": "Gravel"},
-        {"ec": 1.0, "moisture": 30, "temperature": 25, "crop": "Tomato"},
+        {"ph": -0.1, "moisture": 30, "temperature": 25, "crop": "Tomato"},
+        {"ph": 14.5, "moisture": 30, "temperature": 25, "crop": "Tomato"},
+        {"ph": 6.5, "moisture": -1, "temperature": 25, "crop": "Tomato"},
+        {"ph": 6.5, "moisture": 105, "temperature": 25, "crop": "Tomato"},
+        {"ph": 6.5, "moisture": 30, "temperature": -11, "crop": "Tomato"},
+        {"ph": 6.5, "moisture": 30, "temperature": 65, "crop": "Tomato"},
+        {"ph": 6.5, "moisture": 30, "temperature": 25, "crop": "   "},
+        {"ph": 6.5, "moisture": 30, "temperature": 25, "crop": "Tomato", "soil_type": "Gravel"},
+        {"moisture": 30, "temperature": 25, "crop": "Tomato"},
     ],
 )
 def test_predict_invalid_inputs_return_422(

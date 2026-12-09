@@ -61,7 +61,7 @@ class SoilSenseController extends Controller
                 'status' => 'Potential Match',
                 'tone' => 'green',
                 'support' => 'pH and temperature align',
-                'limit' => 'EC, texture, nutrients missing',
+                'limit' => 'Texture and lab N-P-K missing',
                 'image' => $crop->image_url,
             ];
         });
@@ -147,7 +147,6 @@ class SoilSenseController extends Controller
                     'ph' => $r && $r->ph !== null ? number_format($r->ph, 1) : '—',
                     'moisture' => $r && $r->moisture !== null ? "{$r->moisture} {$r->moisture_unit}" : '—',
                     'temperature' => $r && $r->temperature !== null ? "{$r->temperature}°C" : '—',
-                    'ec' => $r && $r->ec !== null ? "{$r->ec} {$r->ec_unit}" : 'Pending',
                     'assessment' => ucfirst($s->assessment_status),
                 ];
             })->toArray();
@@ -278,8 +277,6 @@ class SoilSenseController extends Controller
                 'moisture' => $validated['moisture'] ?? null,
                 'moisture_unit' => $validated['moisture_unit'] ?? 'raw index',
                 'temperature' => $validated['temperature'] ?? null,
-                'ec' => $validated['ec'] ?? null,
-                'ec_unit' => $validated['ec_unit'] ?? 'mS/cm',
                 'is_valid' => true,
                 'recorded_at' => Carbon::now(),
                 'data_source' => $sample->source_type,
@@ -298,7 +295,6 @@ class SoilSenseController extends Controller
             $reading->ph !== null
             || $reading->moisture !== null
             || $reading->temperature !== null
-            || $reading->ec !== null
         ) {
             self::enrichSampleWithRecommendations(
                 $sample,
@@ -316,7 +312,7 @@ class SoilSenseController extends Controller
     }
 
     /**
-     * Recalculate fertilizer recommendation for a sample using 4-sensor telemetry + crop/soil type.
+     * Recalculate fertilizer recommendation for a sample using 3-sensor telemetry + crop/soil type.
      */
     public function refreshFertilizer(
         StoreFertilizerRefreshRequest $request,
@@ -334,10 +330,10 @@ class SoilSenseController extends Controller
         $reading = $sample->latestReading;
         if (
             !$reading
-            || ($reading->ph === null && $reading->moisture === null && $reading->temperature === null && $reading->ec === null)
+            || ($reading->ph === null && $reading->moisture === null && $reading->temperature === null)
         ) {
             return redirect()->route('report', ['id' => $sample->sample_code])
-                ->withErrors(['telemetry' => 'At least one soil sensor measurement (pH, moisture, temperature, or EC) is required to recalculate a fertilizer recommendation.']);
+                ->withErrors(['telemetry' => 'At least one soil sensor measurement (pH, moisture, or temperature) is required to recalculate a fertilizer recommendation.']);
         }
 
         $sampleUpdates = [];
@@ -416,10 +412,10 @@ class SoilSenseController extends Controller
         $reading = $sample->latestReading;
         if (
             !$reading
-            || ($reading->ph === null && $reading->moisture === null && $reading->temperature === null && $reading->ec === null)
+            || ($reading->ph === null && $reading->moisture === null && $reading->temperature === null)
         ) {
             return redirect()->route('report', ['id' => $sample->sample_code])
-                ->withErrors(['crop_telemetry' => 'At least one soil sensor measurement (pH, moisture, temperature, or EC) is required to recalculate a crop ML recommendation.']);
+                ->withErrors(['crop_telemetry' => 'At least one soil sensor measurement (pH, moisture, or temperature) is required to recalculate a crop ML recommendation.']);
         }
 
         $sampleUpdates = [];
@@ -544,7 +540,6 @@ class SoilSenseController extends Controller
                 'max_temp' => $req?->max_temperature,
                 'min_moisture' => $req?->min_moisture,
                 'max_moisture' => $req?->max_moisture,
-                'max_ec' => $req?->max_ec,
                 'status' => $eval?->suitability_tier ?? CropSuitabilityService::TIER_INSUFFICIENT_DATA,
                 'tone' => $eval?->tone ?? CropSuitabilityService::TONE_GRAY,
                 'support' => $eval?->supporting_factors ?? 'Awaiting active soil sample evaluation',
@@ -680,7 +675,6 @@ class SoilSenseController extends Controller
             $reading->ph !== null
             || $reading->moisture !== null
             || $reading->temperature !== null
-            || $reading->ec !== null
         );
 
         if ($hasUsableTelemetry && (!$fertilizerRecommendation || !$cropRecommendation)) {
@@ -852,7 +846,6 @@ class SoilSenseController extends Controller
 
         $trendLabels = [];
         $trendPh = [];
-        $trendEc = [];
         $trendMoisture = [];
         $trendTemperature = [];
         $hasSensorData = false;
@@ -861,7 +854,6 @@ class SoilSenseController extends Controller
             $r = $trendSample->latestReading;
             $audit = $assessmentService->auditReading($r);
             $ph = $r && $r->ph !== null && $audit['is_ph_valid'] ? round((float) $r->ph, 2) : null;
-            $ec = $r && $r->ec !== null && $audit['is_ec_valid'] ? round((float) $r->ec, 2) : null;
             $moisture = $r && $r->moisture !== null && $audit['is_moisture_calibrated']
                 ? round((float) $r->moisture, 1)
                 : null;
@@ -869,11 +861,10 @@ class SoilSenseController extends Controller
                 ? round((float) $r->temperature, 1)
                 : null;
 
-            if ($ph !== null || $ec !== null || $moisture !== null || $temperature !== null) {
+            if ($ph !== null || $moisture !== null || $temperature !== null) {
                 $hasSensorData = true;
                 $trendLabels[] = $trendSample->sample_code . ' (' . $trendSample->collected_at->format('M d') . ')';
                 $trendPh[] = $ph;
-                $trendEc[] = $ec;
                 $trendMoisture[] = $moisture;
                 $trendTemperature[] = $temperature;
             }
@@ -882,7 +873,6 @@ class SoilSenseController extends Controller
         $sensorTrend = [
             'labels' => $trendLabels,
             'ph' => $trendPh,
-            'ec' => $trendEc,
             'moisture' => $trendMoisture,
             'temperature' => $trendTemperature,
             'has_data' => $hasSensorData,
@@ -935,11 +925,10 @@ class SoilSenseController extends Controller
                 'ph' => $r && $r->ph !== null ? number_format($r->ph, 1) : '—',
                 'moisture' => $r && $r->moisture !== null ? "{$r->moisture} {$r->moisture_unit}" : '—',
                 'temperature' => $r && $r->temperature !== null ? "{$r->temperature}°C" : '—',
-                'ec' => $r && $r->ec !== null ? "{$r->ec} {$r->ec_unit}" : 'Pending',
                 'fertilizer' => $fert?->predicted_fertilizer,
                 'assessment' => ucfirst($s->assessment_status),
                 'device' => $s->device?->name ?? 'Unassigned',
-                'valid_count' => "{$validCount} of 4",
+                'valid_count' => "{$validCount} of 3",
                 'crops' => $topCrops,
             ];
         })->toArray();
@@ -1012,8 +1001,6 @@ class SoilSenseController extends Controller
             'moisture_percent' => ['nullable', 'numeric', 'between:0.0,100.0'],
             'temperature_c' => ['nullable', 'numeric', 'between:-10.0,60.0'],
             'temperature' => ['nullable', 'numeric', 'between:-10.0,60.0'],
-            'ec' => ['nullable', 'numeric', 'between:0.0,30.0'],
-            'ec_ms_cm' => ['nullable', 'numeric', 'between:0.0,30.0'],
         ]);
 
         $requestedUid = $validated['device_uid'] ?? $validated['device_id'] ?? null;
@@ -1060,9 +1047,8 @@ class SoilSenseController extends Controller
         $ph = $validated['ph'] ?? null;
         $moisture = $validated['moisture'] ?? $validated['moisture_percent'] ?? null;
         $temperature = $validated['temperature_c'] ?? $validated['temperature'] ?? null;
-        $ec = $validated['ec'] ?? $validated['ec_ms_cm'] ?? null;
 
-        if ($ph === null && $moisture === null && $temperature === null && $ec === null) {
+        if ($ph === null && $moisture === null && $temperature === null) {
             return response()->json([
                 'success' => false,
                 'error' => 'At least one simulated sensor measurement is required.',
@@ -1075,7 +1061,6 @@ class SoilSenseController extends Controller
         $calibrationMetadata = [
             'moisture_calibrated' => $hasMoisture,
             'moisture_unit' => $moistureUnit,
-            'ec_unit' => 'mS/cm',
             'simulated' => true,
         ];
 
@@ -1085,7 +1070,6 @@ class SoilSenseController extends Controller
             $ph,
             $moisture,
             $temperature,
-            $ec,
             $moistureUnit,
             $calibrationMetadata,
             $assessmentService
@@ -1102,8 +1086,6 @@ class SoilSenseController extends Controller
                 'moisture' => $moisture,
                 'moisture_unit' => $moistureUnit,
                 'temperature' => $temperature,
-                'ec' => $ec,
-                'ec_unit' => 'mS/cm',
                 'is_valid' => true,
                 'validity_notes' => 'Ingested via web device simulator',
                 'calibration_metadata' => $calibrationMetadata,
@@ -1174,11 +1156,6 @@ class SoilSenseController extends Controller
                         'value' => $reading->temperature,
                         'unit' => '°C',
                         'valid' => $audit['is_temp_valid'],
-                    ],
-                    'ec' => [
-                        'value' => $reading->ec,
-                        'unit' => $reading->ec_unit,
-                        'valid' => $audit['is_ec_valid'],
                     ],
                 ],
                 'data_quality' => [
@@ -1341,30 +1318,6 @@ class SoilSenseController extends Controller
             $tempMeta = $mobile ? 'Thermal sensor valid' : 'Valid sensor reading';
         }
 
-        // 4. Electrical Conductivity (EC)
-        $ec = $reading?->ec;
-        if ($ec === null) {
-            $ecBadge = 'Not measured';
-            $ecTone = 'gray';
-            $ecMeta = $mobile ? 'Awaiting sensor reading' : 'No valid reading received';
-        } elseif (!$audit['is_ec_valid']) {
-            $ecBadge = 'Out of bounds';
-            $ecTone = 'red';
-            $ecMeta = 'Outside physical bounds (0–30 mS/cm)';
-        } elseif ($ec > 4.0) {
-            $ecBadge = 'High Salinity';
-            $ecTone = 'red';
-            $ecMeta = 'Severe root-zone salinity hazard (> 4.0 mS/cm)';
-        } elseif ($ec > 2.0) {
-            $ecBadge = 'Elevated Salinity';
-            $ecTone = 'amber';
-            $ecMeta = 'Moderate salinity risk (> 2.0 mS/cm)';
-        } else {
-            $ecBadge = $mobile ? 'Normal Salinity' : 'In range';
-            $ecTone = 'green';
-            $ecMeta = $mobile ? 'EC measurement valid' : 'Valid sensor reading';
-        }
-
         return [
             'ph' => [
                 'name' => 'Soil pH',
@@ -1395,16 +1348,6 @@ class SoilSenseController extends Controller
                 'icon' => 'temp',
                 'badge' => $tempBadge,
                 'tone' => $tempTone,
-            ],
-            'ec' => [
-                'name' => $mobile ? 'Electrical Conductivity' : 'Electrical conductivity',
-                'value' => $ec !== null ? round((float) $ec, 2) : null,
-                'display_value' => $ec !== null ? number_format((float) $ec, 2) : 'Pending',
-                'unit' => $reading?->ec_unit ?? 'mS/cm',
-                'meta' => $ecMeta,
-                'icon' => 'bolt',
-                'badge' => $ecBadge,
-                'tone' => $ecTone,
             ],
         ];
     }
@@ -1564,7 +1507,7 @@ class SoilSenseController extends Controller
             : $defaultNote;
 
         $cards = [];
-        foreach (['ph', 'moisture', 'temperature', 'ec'] as $channel) {
+        foreach (['ph', 'moisture', 'temperature'] as $channel) {
             $spec = $specs[$channel];
             $hasValue = $spec['value'] !== null;
             $cards[] = [
@@ -1575,7 +1518,7 @@ class SoilSenseController extends Controller
                 'icon' => $spec['icon'],
                 'badge' => $spec['badge'],
                 'tone' => $spec['tone'],
-                'note' => $hasValue ? $timestampNote : ($channel === 'ec' ? 'Awaiting sensor' : $defaultNote),
+                'note' => $hasValue ? $timestampNote : $defaultNote,
             ];
         }
 
@@ -1595,7 +1538,7 @@ class SoilSenseController extends Controller
         $lastUpdated = $reading?->recorded_at?->diffForHumans();
 
         $result = [];
-        foreach (['ph', 'moisture', 'temperature', 'ec'] as $channel) {
+        foreach (['ph', 'moisture', 'temperature'] as $channel) {
             $spec = $specs[$channel];
             $result[$channel] = [
                 'name' => $spec['name'],

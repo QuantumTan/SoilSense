@@ -19,17 +19,15 @@ class SoilAssessmentServiceTest extends TestCase
     }
 
     /**
-     * Test audit with all 4 calibrated and valid sensor channels.
+     * Test audit with all 3 calibrated and valid sensor channels.
      */
-    public function test_audit_identifies_all_four_usable_channels(): void
+    public function test_audit_identifies_all_three_usable_channels(): void
     {
         $reading = new SensorReading([
             'ph' => 6.5,
             'temperature' => 25.0,
             'moisture' => 50.0,
             'moisture_unit' => '% VWC',
-            'ec' => 1.2,
-            'ec_unit' => 'mS/cm',
             'recorded_at' => Carbon::now(),
             'data_source' => 'live_sensor',
             'calibration_metadata' => ['calibrated' => true],
@@ -37,11 +35,10 @@ class SoilAssessmentServiceTest extends TestCase
 
         $audit = $this->service->auditReading($reading);
 
-        $this->assertEquals(4, $audit['usable_count']);
+        $this->assertEquals(3, $audit['usable_count']);
         $this->assertTrue($audit['is_ph_valid']);
         $this->assertTrue($audit['is_temp_valid']);
         $this->assertTrue($audit['is_moisture_calibrated']);
-        $this->assertTrue($audit['is_ec_valid']);
         $this->assertFalse($audit['is_stale']);
     }
 
@@ -55,7 +52,6 @@ class SoilAssessmentServiceTest extends TestCase
             'temperature' => 28.0,
             'moisture' => 31.0,
             'moisture_unit' => 'raw index',
-            'ec' => null,
             'recorded_at' => Carbon::now(),
         ]);
 
@@ -63,9 +59,7 @@ class SoilAssessmentServiceTest extends TestCase
 
         $this->assertEquals(2, $audit['usable_count']); // Only pH and temp
         $this->assertFalse($audit['is_moisture_calibrated']);
-        $this->assertFalse($audit['is_ec_valid']);
         $this->assertContains('Soil moisture is an uncalibrated raw index; volumetric percentage interpretation withheld', $audit['missing_parameters']);
-        $this->assertContains('Electrical conductivity (EC) not recorded; salinity risk unevaluated', $audit['missing_parameters']);
     }
 
     /**
@@ -99,7 +93,6 @@ class SoilAssessmentServiceTest extends TestCase
             'temperature' => 85.0, // Invalid (> 60)
             'moisture' => 50.0,
             'moisture_unit' => '% VWC',
-            'ec' => 45.0, // Invalid (> 30)
             'recorded_at' => Carbon::now(),
         ]);
 
@@ -108,7 +101,6 @@ class SoilAssessmentServiceTest extends TestCase
         $this->assertEquals(1, $audit['usable_count']); // Only calibrated moisture
         $this->assertFalse($audit['is_ph_valid']);
         $this->assertFalse($audit['is_temp_valid']);
-        $this->assertFalse($audit['is_ec_valid']);
         $this->assertTrue($audit['is_moisture_valid']);
         $this->assertStringContainsString('outside physical limits (0–14)', implode('; ', $audit['quality_notes']));
         $this->assertStringContainsString('outside physical limits (-10°C to 60°C)', implode('; ', $audit['quality_notes']));
@@ -118,11 +110,10 @@ class SoilAssessmentServiceTest extends TestCase
             'temperature' => 25.0,
             'moisture' => 145.0,
             'moisture_unit' => '% VWC',
-            'ec' => 1.2,
             'recorded_at' => Carbon::now(),
         ]);
         $badAudit = $this->service->auditReading($badMoisture);
-        $this->assertSame(3, $badAudit['usable_count']);
+        $this->assertSame(2, $badAudit['usable_count']);
         $this->assertFalse($badAudit['is_moisture_valid']);
         $this->assertFalse($badAudit['is_moisture_calibrated']);
     }

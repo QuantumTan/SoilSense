@@ -22,9 +22,8 @@ MODEL_PATH = ML_SERVICE_DIR / "models" / "model.joblib"
 METADATA_PATH = ML_SERVICE_DIR / "models" / "metadata.json"
 REPORT_PATH = ML_SERVICE_DIR / "REPORT.md"
 
-EXPECTED_FEATURES_6 = [
+EXPECTED_FEATURES_5 = [
     "Soil_pH",
-    "Electrical_Conductivity",
     "Soil_Moisture",
     "Temperature",
     "Crop_Type",
@@ -152,8 +151,8 @@ def test_metadata_schema_and_synthetic_disclosures(
 
     assert metadata["task"] == "fertilizer_classification_only"
     assert metadata["target"] == "Recommended_Fertilizer"
-    assert metadata["features"] == EXPECTED_FEATURES_6
-    for npk_col in ("Nitrogen_Level", "Phosphorus_Level", "Potassium_Level"):
+    assert metadata["features"] == EXPECTED_FEATURES_5
+    for npk_col in ("Electrical_Conductivity", "Nitrogen_Level", "Phosphorus_Level", "Potassium_Level"):
         assert npk_col not in metadata["features"]
         assert npk_col in metadata["excluded_features"]
     assert metadata["classes"] == [str(c) for c in model_pipeline.classes_]
@@ -165,7 +164,7 @@ def test_metadata_schema_and_synthetic_disclosures(
 
     ablation = metadata["ablation_6_vs_19"]
     assert ablation["ablation_skipped"] is False
-    assert ablation["features_6_count"] == 6
+    assert ablation["features_6_count"] == 5
     assert ablation["features_19_count"] == 19
     assert ablation["cv_19_features"]["cv_accuracy_mean"] > ablation["cv_6_features"]["cv_accuracy_mean"] + 0.4
 
@@ -191,7 +190,6 @@ def test_training_pipeline_accepts_6_feature_csv_without_npk_columns(tmp_path: P
         rows.append(
             {
                 "Soil_pH": round(ph, 2),
-                "Electrical_Conductivity": round(float(rng.uniform(0.4, 2.2)), 2),
                 "Soil_Moisture": round(float(rng.uniform(20.0, 55.0)), 1),
                 "Temperature": round(float(rng.uniform(20.0, 32.0)), 1),
                 "Crop_Type": "Tomato" if i % 2 == 0 else "Maize",
@@ -200,13 +198,13 @@ def test_training_pipeline_accepts_6_feature_csv_without_npk_columns(tmp_path: P
             }
         )
 
-    csv_path = tmp_path / "field_6sensor.csv"
+    csv_path = tmp_path / "field_5feature.csv"
     pd.DataFrame(rows).to_csv(csv_path, index=False)
 
     out_dir = tmp_path / "models"
     with joblib.parallel_backend("threading", n_jobs=1):
         meta = train_and_export(csv_path, out_dir, random_state=42, dataset_origin="auto")
-    assert meta["features"] == EXPECTED_FEATURES_6
+    assert meta["features"] == EXPECTED_FEATURES_5
     assert meta["ablation_6_vs_19"]["ablation_skipped"] is True
     assert meta["synthetic_dataset_notes"]["is_synthetic"] is False
     assert (out_dir / "model.joblib").exists()

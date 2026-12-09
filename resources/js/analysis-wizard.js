@@ -5,7 +5,6 @@ export const SENSOR_BOUNDS = {
     moistureCalibrated: { min: 0, max: 100 },
     moistureRaw: { min: 0, max: 1000 },
     temperature: { min: -10, max: 60 },
-    ec: { min: 0, max: 30 },
 };
 
 export function isWithinRange(rawValue, min, max) {
@@ -23,7 +22,6 @@ export function evaluateReadinessState({
     moisture,
     moistureUnit,
     temperature,
-    ec,
     testingMethod,
     isTesting,
 }) {
@@ -35,18 +33,17 @@ export function evaluateReadinessState({
         ? moistCalibrated
         : isWithinRange(moisture, SENSOR_BOUNDS.moistureRaw.min, SENSOR_BOUNDS.moistureRaw.max);
     const tempOk = isWithinRange(temperature, SENSOR_BOUNDS.temperature.min, SENSOR_BOUNDS.temperature.max);
-    const ecOk = isWithinRange(ec, SENSOR_BOUNDS.ec.min, SENSOR_BOUNDS.ec.max);
-    const allFour = phOk && moistAnyValid && tempOk && ecOk;
+    const allThree = phOk && moistAnyValid && tempOk;
     const sourceVerified = testingMethod === 'manual_entry' || Boolean(isTesting);
 
-    const score = [metaOk, phOk, moistCalibrated, allFour, sourceVerified].filter(Boolean).length;
+    const score = [metaOk, phOk, moistCalibrated, allThree, sourceVerified].filter(Boolean).length;
     const pct = Math.round((score / 5) * 100);
 
     return {
         metaOk,
         phOk,
         moistCalibrated,
-        allFour,
+        allThree,
         sourceVerified,
         score,
         pct,
@@ -73,13 +70,11 @@ export function initAnalysisWizard(root = document) {
     const formMoisture = getById('formMoisture');
     const formMoistureUnit = getById('formMoistureUnit');
     const formTemp = getById('formTemp');
-    const formEc = getById('formEc');
 
     const manualPh = getById('manualPh');
     const manualMoisture = getById('manualMoisture');
     const manualMoistureUnit = getById('manualMoistureUnit');
     const manualTemp = getById('manualTemp');
-    const manualEc = getById('manualEc');
 
     const qualityRing = getById('qualityRing');
     const qualityRatio = getById('qualityRatio');
@@ -129,7 +124,6 @@ export function initAnalysisWizard(root = document) {
         if (formMoisture) formMoisture.value = '';
         if (formMoistureUnit) formMoistureUnit.value = 'raw index';
         if (formTemp) formTemp.value = '';
-        if (formEc) formEc.value = '';
     }
 
     function resetLivePanel() {
@@ -153,7 +147,6 @@ export function initAnalysisWizard(root = document) {
             moisture: formMoisture ? formMoisture.value : '',
             moistureUnit: formMoistureUnit ? formMoistureUnit.value : 'raw index',
             temperature: formTemp ? formTemp.value : '',
-            ec: formEc ? formEc.value : '',
             testingMethod: testingMethodInput ? testingMethodInput.value : 'prototype_sensor',
             isTesting,
         });
@@ -161,7 +154,7 @@ export function initAnalysisWizard(root = document) {
         setCheckState(checkMetadata, state.metaOk, 'Sample metadata complete');
         setCheckState(checkPh, state.phOk, 'pH reading valid (0 to 14)');
         setCheckState(checkMoisture, state.moistCalibrated, 'Calibrated moisture (% VWC, 0 to 100)');
-        setCheckState(checkReadings, state.allFour, 'All 4 sensor channels within physical bounds');
+        setCheckState(checkReadings, state.allThree, 'All 3 sensor channels within physical bounds');
         setCheckState(
             checkStability,
             state.sourceVerified,
@@ -189,7 +182,6 @@ export function initAnalysisWizard(root = document) {
         if (formMoisture && manualMoisture) formMoisture.value = manualMoisture.value;
         if (formMoistureUnit && manualMoistureUnit) formMoistureUnit.value = manualMoistureUnit.value;
         if (formTemp && manualTemp) formTemp.value = manualTemp.value;
-        if (formEc && manualEc) formEc.value = manualEc.value;
         refreshChecklist();
     }
 
@@ -235,7 +227,7 @@ export function initAnalysisWizard(root = document) {
         });
     });
 
-    [manualPh, manualMoisture, manualMoistureUnit, manualTemp, manualEc].filter(Boolean).forEach((inp) => {
+    [manualPh, manualMoisture, manualMoistureUnit, manualTemp].filter(Boolean).forEach((inp) => {
         inp.addEventListener('input', () => {
             if (testingMethodInput && testingMethodInput.value === 'manual_entry') syncManualToForm();
         });
@@ -264,7 +256,7 @@ export function initAnalysisWizard(root = document) {
                 if (statusIcon) statusIcon.classList.add('connected');
                 setDeviceBadge('badge-green', 'Receiving demo data');
                 if (statusHeading) statusHeading.textContent = 'ESP32-01 connected';
-                if (statusText) statusText.textContent = 'Simulated 4-channel readings captured. Ready to save sample.';
+                if (statusText) statusText.textContent = 'Simulated 3-channel readings captured. Ready to save sample.';
                 toggleBtn.textContent = 'Stop test';
                 toggleBtn.className = 'btn btn-secondary';
                 if (readingsGrid) readingsGrid.hidden = false;
@@ -273,7 +265,6 @@ export function initAnalysisWizard(root = document) {
                 if (formMoisture) formMoisture.value = '31';
                 if (formMoistureUnit) formMoistureUnit.value = 'raw index';
                 if (formTemp) formTemp.value = '28';
-                if (formEc) formEc.value = '1.15';
             } else {
                 resetLivePanel();
                 clearHiddenTelemetry();

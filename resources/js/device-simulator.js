@@ -124,8 +124,6 @@ export function initDeviceSimulator(root = document) {
     const moistureDisplay = getById('simMoistureDisplay');
     const tempSlider = getById('simTempSlider');
     const tempDisplay = getById('simTempDisplay');
-    const ecSlider = getById('simEcSlider');
-    const ecDisplay = getById('simEcDisplay');
     const sendBtn = getById('sendSimulatedPacketBtn');
     const responseBox = getById('simResponseBox');
     const jsonDrawer = getById('simJsonDrawer');
@@ -158,11 +156,6 @@ export function initDeviceSimulator(root = document) {
             const v = `${parseFloat(tempSlider.value).toFixed(1)}°C`;
             tempDisplay.textContent = v;
             tempSlider.setAttribute('aria-valuetext', v);
-        }
-        if (ecSlider && ecDisplay) {
-            const v = `${parseFloat(ecSlider.value).toFixed(2)} mS/cm`;
-            ecDisplay.textContent = v;
-            ecSlider.setAttribute('aria-valuetext', v);
         }
     }
 
@@ -199,14 +192,12 @@ export function initDeviceSimulator(root = document) {
         phSlider.addEventListener('input', updateDisplays);
         if (moistureSlider) moistureSlider.addEventListener('input', updateDisplays);
         if (tempSlider) tempSlider.addEventListener('input', updateDisplays);
-        if (ecSlider) ecSlider.addEventListener('input', updateDisplays);
 
         simulatorCard.querySelectorAll('.sim-preset-btn').forEach((btn) => {
             btn.addEventListener('click', function onPreset() {
                 phSlider.value = this.getAttribute('data-ph');
                 if (moistureSlider) moistureSlider.value = this.getAttribute('data-moisture');
                 if (tempSlider) tempSlider.value = this.getAttribute('data-temp');
-                if (ecSlider) ecSlider.value = this.getAttribute('data-ec');
                 updateDisplays();
             });
         });
@@ -230,7 +221,6 @@ export function initDeviceSimulator(root = document) {
                 ph: parseFloat(phSlider.value),
                 moisture: moistureSlider ? parseFloat(moistureSlider.value) : null,
                 temperature_c: tempSlider ? parseFloat(tempSlider.value) : null,
-                ec: ecSlider ? parseFloat(ecSlider.value) : null,
             };
 
             const controller = new AbortController();

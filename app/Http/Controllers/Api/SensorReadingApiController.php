@@ -66,7 +66,6 @@ class SensorReadingApiController extends Controller
         $ph = $validated['ph'] ?? null;
         $moisturePercent = $validated['moisture_percent'] ?? null;
         $temperatureC = $validated['temperature_c'] ?? null;
-        $ecMsCm = $validated['ec_ms_cm'] ?? null;
 
         // Idempotency / Duplicate protection: reject identical telemetry within 10 seconds
         $recentDuplicate = SensorReading::where('soil_sample_id', $sample->id)
@@ -75,7 +74,6 @@ class SensorReadingApiController extends Controller
             ->where('ph', $ph)
             ->where('moisture', $moisturePercent)
             ->where('temperature', $temperatureC)
-            ->where('ec', $ecMsCm)
             ->first();
 
         if ($recentDuplicate) {
@@ -92,7 +90,6 @@ class SensorReadingApiController extends Controller
         $calibrationMetadata = [
             'moisture_calibrated' => $hasMoisture,
             'moisture_unit' => $moistureUnit,
-            'ec_unit' => 'mS/cm',
         ];
 
         $recordedAt = isset($validated['recorded_at'])
@@ -106,7 +103,6 @@ class SensorReadingApiController extends Controller
             $ph,
             $moisturePercent,
             $temperatureC,
-            $ecMsCm,
             $moistureUnit,
             $calibrationMetadata,
             $recordedAt
@@ -123,8 +119,6 @@ class SensorReadingApiController extends Controller
                 'moisture' => $moisturePercent,
                 'moisture_unit' => $moistureUnit,
                 'temperature' => $temperatureC,
-                'ec' => $ecMsCm,
-                'ec_unit' => 'mS/cm',
                 'is_valid' => true,
                 'validity_notes' => 'Ingested via authenticated ESP32 REST API',
                 'calibration_metadata' => $calibrationMetadata,
@@ -196,11 +190,6 @@ class SensorReadingApiController extends Controller
                         'value' => $reading->temperature,
                         'unit' => '°C',
                         'valid' => $audit['is_temp_valid'],
-                    ],
-                    'ec' => [
-                        'value' => $reading->ec,
-                        'unit' => $reading->ec_unit,
-                        'valid' => $audit['is_ec_valid'],
                     ],
                 ],
                 'data_quality' => [

@@ -6,8 +6,8 @@ FastAPI microservice and scikit-learn training pipelines for SoilSense — provi
 
 ## Architecture
 
-- **Fertilizer model (`models/model.joblib`):** Single `sklearn.pipeline.Pipeline` (`ColumnTransformer` + `GradientBoostingClassifier`) trained on **6 SoilSense-available features** — 4 hardware sensors (`Soil_pH`, `Electrical_Conductivity`, `Soil_Moisture`, `Temperature`) plus 2 categorical inputs (`Crop_Type`, `Soil_Type`). Maps `Sweet Corn` / `Corn` -> `Maize` and handles unseen crops (e.g., `Pechay`, `Eggplant`, `Okra`) cleanly via `OneHotEncoder(handle_unknown="ignore")` with an advisory warning.
-- **Crop model (`models/crop_model.joblib`):** Single `sklearn.pipeline.Pipeline` (`ColumnTransformer` + `RandomForestClassifier_balanced`) trained on **4 N-P-K-free features** (`ph`, `temperature`, `humidity`, `rainfall`) to rank Top-3 crop classes. Downstream Laravel `CropRecommendationService` pairs Top-3 ML predictions with FAO EcoCrop EC, pH, moisture, and temperature guardrails.
+- **Fertilizer model (`models/model.joblib`):** Single `sklearn.pipeline.Pipeline` (`ColumnTransformer` + `GradientBoostingClassifier`) trained on **5 SoilSense-available features** — 3 hardware sensors (`Soil_pH`, `Soil_Moisture`, `Temperature`) plus 2 categorical inputs (`Crop_Type`, `Soil_Type`). Maps `Sweet Corn` / `Corn` -> `Maize` and handles unseen crops (e.g., `Pechay`, `Eggplant`, `Okra`) cleanly via `OneHotEncoder(handle_unknown="ignore")` with an advisory warning.
+- **Crop model (`models/crop_model.joblib`):** Single `sklearn.pipeline.Pipeline` (`ColumnTransformer` + `RandomForestClassifier_balanced`) trained on **4 N-P-K-free features** (`ph`, `temperature`, `humidity`, `rainfall`) to rank Top-3 crop classes. Downstream Laravel `CropRecommendationService` pairs Top-3 ML predictions with FAO EcoCrop pH, moisture, and temperature guardrails.
 - **Single-row inference fast path:** Startup extracts a pre-compiled NumPy predictor (`_FastSingleRowPredictor`) from verified `ColumnTransformer` pipelines to eliminate per-request `pandas.DataFrame` overhead while guaranteeing numerically identical probabilities (falling back automatically to `DataFrame` inference for non-standard pipelines).
 - **Security & Artifact Integrity:**
   - `X-API-KEY` header verified via constant-time `hmac.compare_digest` on `/model-info`, `/predict`, `/crop-model-info`, and `/predict-crop` (fails closed with HTTP `503` if `ML_API_KEY` is unset, HTTP `401` if missing or invalid).
@@ -113,8 +113,8 @@ docker run --rm -p 8001:8001 \
   - HTTP `503` with `status: "unhealthy"` when the required fertilizer model (or both models) fails to load.
 - `GET /model-info` *(`X-API-KEY`)* -> Fertilizer model version, selected estimator, 6 production features, 7 classes, 6-vs-19 feature metrics, and synthetic dataset caveats.
 - `POST /predict` *(`X-API-KEY`)*:
-  - Request JSON: `{"ph": 4.8, "ec": 1.2, "moisture": 35.0, "temperature": 26.5, "crop": "Sweet Corn", "soil_type": "Loamy"}`
-  - Validation bounds: `ph` `[0, 14]`, `ec` `[0, 30]`, `moisture` `[0, 100]`, `temperature` `[-10, 60]`, `crop` non-empty string (`1..100` chars), `soil_type` optional (`Clay`, `Loamy`, `Sandy`, `Silt`; defaults to `"Loamy"`).
+  - Request JSON: `{"ph": 4.8, "moisture": 35.0, "temperature": 26.5, "crop": "Sweet Corn", "soil_type": "Loamy"}`
+  - Validation bounds: `ph` `[0, 14]`, `moisture` `[0, 100]`, `temperature` `[-10, 60]`, `crop` non-empty string (`1..100` chars), `soil_type` optional (`Clay`, `Loamy`, `Sandy`, `Silt`; defaults to `"Loamy"`).
   - Response JSON: `{"predicted_fertilizer": "Compost", "confidence": 0.318..., "low_confidence": true, "top_predictions": [...], "model_version": "2.0.0", "crop_mapped_from": "Sweet Corn", "warnings": [...]}`
 - `GET /crop-model-info` *(`X-API-KEY`)* -> Crop model version, selected estimator, 4 non-NPK features, excluded `["N", "P", "K"]`, 22 crop classes, 4-vs-7 feature ablation metrics, and dataset notes.
 - `POST /predict-crop` *(`X-API-KEY`)*:
@@ -125,7 +125,7 @@ docker run --rm -p 8001:8001 \
 ## Dataset Caveats (Honest Accuracy Disclosure)
 
 - **Fertilizer dataset (`fertilizer_recommendation.csv`):** 100% synthetic with independent uniform features: 86.42% of rows follow a 6-rule deterministic cascade where Nitrogen, Phosphorus, and Potassium alone drive **68.38%** of rows. Excluding unavailable N, P, K and 10 other columns drops the theoretical Bayes ceiling from **~88.52%** (19 features) to **~32.05%** (6 features; production model achieves **0.3162** CV accuracy / **0.3235** test accuracy). Top-class probabilities stay around `0.30-0.34`, so `low_confidence: true` flags predictions honestly at the default `0.55` threshold. See `REPORT.md`.
-- **Crop dataset (`Crop_recommendation.csv`):** 2,200 rows across 22 balanced crops. Excluding `N`, `P`, and `K` keeps CV accuracy high on this Kaggle benchmark (**~95.63%** Top-1 / **99.94%** Top-3 vs **~98.92%** with N-P-K) because Kaggle per-crop climate/pH ranges have narrow synthetic-like separation; treat accuracy as an upper-bound benchmark and rely on Laravel EcoCrop guardrails for real field EC and moisture validation. See `CROP_REPORT.md`.
+- **Crop dataset (`Crop_recommendation.csv`):** 2,200 rows across 22 balanced crops. Excluding `N`, `P`, and `K` keeps CV accuracy high on this Kaggle benchmark (**~95.63%** Top-1 / **99.94%** Top-3 vs **~98.92%** with N-P-K) because Kaggle per-crop climate/pH ranges have narrow synthetic-like separation; treat accuracy as an upper-bound benchmark and rely on Laravel EcoCrop guardrails for real field moisture and temperature validation. See `CROP_REPORT.md`.
 
 ## Running Tests
 

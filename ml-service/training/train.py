@@ -50,7 +50,6 @@ TARGET_COLUMN = "Recommended_Fertilizer"
 
 NUMERIC_FEATURES_6 = [
     "Soil_pH",
-    "Electrical_Conductivity",
     "Soil_Moisture",
     "Temperature",
 ]
@@ -63,6 +62,7 @@ CATEGORICAL_FEATURES_6 = [
 PRODUCTION_FEATURES_6 = NUMERIC_FEATURES_6 + CATEGORICAL_FEATURES_6
 
 EXCLUDED_FEATURES_13 = [
+    "Electrical_Conductivity",
     "Nitrogen_Level",
     "Phosphorus_Level",
     "Potassium_Level",
@@ -110,26 +110,27 @@ SYNTHETIC_DATASET_NOTES = {
     "bayes_ceiling_19_features": 0.8852,
     "bayes_ceiling_6_features": 0.3205,
     "accuracy_caveat": (
-        "SoilSense collects 4 soil sensors (Soil_pH, Electrical_Conductivity, Soil_Moisture, "
-        "Temperature) plus Crop_Type and Soil_Type — Nitrogen, Phosphorus, and Potassium are NOT "
-        "measured or supplied. Removing N, P, and K drops the first three cascade rules that drove "
+        "SoilSense collects 3 soil sensors (Soil_pH, Soil_Moisture, Temperature) plus Crop_Type "
+        "and Soil_Type — Nitrogen, Phosphorus, Potassium, and EC are NOT measured or supplied. "
+        "Removing N, P, and K drops the first three cascade rules that drove "
         "68.38% of labels in this synthetic CSV, collapsing the theoretical Bayes-optimal accuracy "
-        "ceiling from ~88.52% (19 features) to ~32.05% (6 features). On this synthetic dataset, "
-        "the 6-feature model primarily learns the pH rules (pH < 5.5 -> Compost at ~31.8% posterior; "
+        "ceiling from ~88.52% (19 features) to ~32.05% (5 features). On this synthetic dataset, "
+        "the 5-feature model primarily learns the pH rules (pH < 5.5 -> Compost at ~31.8% posterior; "
         "pH > 7.8 -> Zinc Sulphate at ~31.6% posterior) plus the neutral-pH majority class prior "
         "(Urea at ~32.3% posterior for 5.5 <= pH <= 7.8). Because top-class probabilities stay "
         "around 0.30-0.34 (below the default 0.55 low_confidence threshold), low_confidence=true "
         "flags these predictions honestly so downstream deterministic agronomic guidance can assist. "
-        "Do NOT overstate accuracy; replace this synthetic dataset with real 4-sensor regional "
+        "Do NOT overstate accuracy; replace this synthetic dataset with real 3-sensor regional "
         "field-trial data whenever available."
     ),
     "excluded_feature_rationale": (
-        "13 columns (Nitrogen_Level, Phosphorus_Level, Potassium_Level, Organic_Carbon, Humidity, "
-        "Rainfall, Crop_Growth_Stage, Season, Irrigation_Type, Previous_Crop, Region, "
-        "Fertilizer_Used_Last_Season, Yield_Last_Season) are excluded from the production 6-feature "
-        "pipeline because SoilSense ESP32 hardware and soil sample workflows only supply 4 soil "
-        "sensors (pH, EC, moisture, temperature) plus crop type and soil type. Excluding unavailable "
-        "fields ensures production inference never fabricates missing N-P-K or lab values."
+        "14 columns (Electrical_Conductivity, Nitrogen_Level, Phosphorus_Level, Potassium_Level, "
+        "Organic_Carbon, Humidity, Rainfall, Crop_Growth_Stage, Season, Irrigation_Type, "
+        "Previous_Crop, Region, Fertilizer_Used_Last_Season, Yield_Last_Season) are excluded from "
+        "the production 5-feature pipeline because SoilSense ESP32 hardware and soil sample "
+        "workflows only supply 3 soil sensors (pH, moisture, temperature) plus crop type and soil "
+        "type. Excluding unavailable fields ensures production inference never fabricates missing "
+        "N-P-K, EC, or lab values."
     ),
 }
 
@@ -491,9 +492,9 @@ def build_dataset_notes(data_path: Path, is_synthetic: bool) -> dict[str, Any]:
         "dataset_origin": "field",
         "source_filename": data_path.name,
         "notes": (
-            "Trained on a custom field/laboratory soil-test CSV using the 6 SoilSense "
-            "4-sensor production features (Soil_pH, Electrical_Conductivity, Soil_Moisture, "
-            "Temperature, Crop_Type, Soil_Type — no N-P-K). Validate predictions against "
+            "Trained on a custom field/laboratory soil-test CSV using the 5 SoilSense "
+            "3-sensor production features (Soil_pH, Soil_Moisture, Temperature, "
+            "Crop_Type, Soil_Type — no N-P-K or EC). Validate predictions against "
             "regional agronomic trials and accredited soil laboratory recommendations."
         ),
     }

@@ -109,10 +109,10 @@ class SoilSampleBackendTest extends TestCase
             'ph' => 15.5,
             'moisture' => 140.0,
             'moisture_unit' => '% VWC',
-            'ec' => 35.0,
+            'temperature' => 85.0,
         ]);
 
-        $response->assertSessionHasErrors(['ph', 'moisture', 'ec', 'device_id']);
+        $response->assertSessionHasErrors(['ph', 'moisture', 'temperature', 'device_id']);
     }
 
     public function test_store_soil_sample_creates_sample_reading_and_assessment(): void
@@ -131,8 +131,6 @@ class SoilSampleBackendTest extends TestCase
             'moisture' => 55.0,
             'moisture_unit' => '% VWC',
             'temperature' => 24.5,
-            'ec' => 1.2,
-            'ec_unit' => 'mS/cm',
             'is_demo' => 1,
         ];
 
@@ -151,12 +149,11 @@ class SoilSampleBackendTest extends TestCase
             'soil_sample_id' => $sample->id,
             'ph' => 6.40,
             'temperature' => 24.50,
-            'ec' => 1.20,
         ]);
 
         $this->assertDatabaseHas('soil_assessments', [
             'soil_sample_id' => $sample->id,
-            'usable_parameters_count' => 4,
+            'usable_parameters_count' => 3,
         ]);
 
         $response->assertRedirect(route('report', ['id' => $sample->sample_code]));

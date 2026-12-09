@@ -304,7 +304,6 @@
                  data-ph="{{ $crop['range'] }}"
                  data-temp="{{ $crop['min_temp'] !== null && $crop['max_temp'] !== null ? $crop['min_temp'] . '–' . $crop['max_temp'] . '°C' : 'N/A' }}"
                  data-moisture="{{ $crop['min_moisture'] !== null && $crop['max_moisture'] !== null ? $crop['min_moisture'] . '–' . $crop['max_moisture'] . '%' : 'N/A' }}"
-                 data-ec="{{ $crop['max_ec'] !== null ? '<= ' . $crop['max_ec'] . ' mS/cm' : 'N/A' }}"
                  data-support="{{ $crop['support'] }}"
                  data-limit="{{ $crop['limit'] }}">
                 <x-crop-card :crop="$crop" :selectable="true" headingLevel="h2" />
@@ -325,7 +324,7 @@
             <x-icon name="sprout" :size="24" />
             <div>
                 <b>Compare crop requirements side by side</b>
-                <small>Check 2 or 3 crops above to inspect pH, temperature, moisture, EC limits, and suitability notes together.</small>
+                <small>Check 2 or 3 crops above to inspect pH, temperature, moisture limits, and suitability notes together.</small>
             </div>
         </div>
         <button type="button" class="btn btn-secondary" id="compareSelectedBtn" disabled>Compare selected crops</button>
@@ -338,19 +337,15 @@
         <p>Crop suitability uses weighted agronomic tolerances over valid sensor channels only. Uncalibrated moisture (`raw index`) and missing channels are excluded rather than guessed.</p>
         <div class="methodology-grid">
             <div class="methodology-item">
-                <b>Soil pH (45% weight)</b>
+                <b>Soil pH (60% weight)</b>
                 <small>Optimal band scores 100; tolerable range scores 75; outside tolerable range scores 15 and caps tier.</small>
             </div>
             <div class="methodology-item">
-                <b>Salinity EC (25% weight)</b>
-                <small>At or below max EC threshold scores 100; exceeding max EC scores 15 and flags salinity stress.</small>
-            </div>
-            <div class="methodology-item">
-                <b>Soil Moisture (15% weight)</b>
+                <b>Soil Moisture (20% weight)</b>
                 <small>Evaluated only when calibrated in % VWC. Raw ADC index readings are flagged as uncalibrated.</small>
             </div>
             <div class="methodology-item">
-                <b>Temperature (15% weight)</b>
+                <b>Temperature (20% weight)</b>
                 <small>Compared against crop-specific ambient/soil thermal thresholds; requires at least 2 valid parameters.</small>
             </div>
         </div>

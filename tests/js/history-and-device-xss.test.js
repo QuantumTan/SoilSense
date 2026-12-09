@@ -57,8 +57,6 @@ describe('device-simulator (AUD-02, AUD-30, AUD-52)', () => {
                 <span id="simMoistureDisplay">35.0%</span>
                 <input type="range" id="simTempSlider" value="27">
                 <span id="simTempDisplay">27.0C</span>
-                <input type="range" id="simEcSlider" value="1.2">
-                <span id="simEcDisplay">1.20 mS/cm</span>
                 <input type="text" id="simSampleCode" value="<img src=x onerror=alert(1)>">
                 <button type="button" id="sendSimulatedPacketBtn"><span>Send ESP32 Telemetry</span></button>
                 <div id="simFeedbackBanner" hidden></div>
@@ -113,7 +111,6 @@ describe('device-simulator (AUD-02, AUD-30, AUD-52)', () => {
             ph: 6.4,
             moisture: 35,
             temperature_c: 27,
-            ec: 1.2,
         });
 
         const banner = document.getElementById('simFeedbackBanner');

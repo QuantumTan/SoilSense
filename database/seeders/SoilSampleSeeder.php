@@ -49,14 +49,11 @@ class SoilSampleSeeder extends Seeder
                 'moisture' => 31.00,
                 'moisture_unit' => 'raw index',
                 'temperature' => 28.00,
-                'ec' => null, // Pending - no fake zero
-                'ec_unit' => 'mS/cm',
                 'is_valid' => true,
-                'validity_notes' => 'pH and temperature verified; moisture uncalibrated analog index; EC awaiting sensor probe connection',
+                'validity_notes' => 'pH and temperature verified; moisture uncalibrated analog index',
                 'calibration_metadata' => [
                     'ph_probe_status' => 'calibrated',
                     'moisture_probe_status' => 'uncalibrated_analog',
-                    'ec_probe_status' => 'disconnected',
                 ],
                 'data_source' => 'demo',
             ]
@@ -64,7 +61,7 @@ class SoilSampleSeeder extends Seeder
 
         $assessmentService->evaluateSample($sample18, $reading18);
 
-        // 2. Sample SS-2025-017 (Incomplete - missing moisture & EC)
+        // 2. Sample SS-2025-017 (Incomplete - missing moisture)
         $sample17 = SoilSample::updateOrCreate(
             ['sample_code' => 'SS-2025-017'],
             [
@@ -91,7 +88,6 @@ class SoilSampleSeeder extends Seeder
                 'ph' => 6.50,
                 'moisture' => null,
                 'temperature' => 27.00,
-                'ec' => null,
                 'is_valid' => true,
                 'recorded_at' => Carbon::parse('2025-05-15 14:18:00'),
                 'data_source' => 'manual',
@@ -100,7 +96,7 @@ class SoilSampleSeeder extends Seeder
 
         $assessmentService->evaluateSample($sample17, $reading17);
 
-        // 3. Sample SS-2025-016 (Reviewed - all 4 calibrated parameters available!)
+        // 3. Sample SS-2025-016 (Reviewed - all 3 calibrated parameters available!)
         $sample16 = SoilSample::updateOrCreate(
             ['sample_code' => 'SS-2025-016'],
             [
@@ -113,7 +109,7 @@ class SoilSampleSeeder extends Seeder
                 'testing_method' => 'prototype_sensor',
                 'source_type' => 'demo',
                 'assessment_status' => 'reviewed',
-                'notes' => 'Controlled environment soil tray test with calibrated moisture and EC probe.',
+                'notes' => 'Controlled environment soil tray test with calibrated moisture probe.',
                 'operator_name' => 'Juan Dela Cruz',
                 'device_id' => $device?->id,
                 'user_id' => $user?->id,
@@ -128,10 +124,8 @@ class SoilSampleSeeder extends Seeder
                 'moisture' => 55.00,
                 'moisture_unit' => '% VWC',
                 'temperature' => 24.00,
-                'ec' => 1.20,
-                'ec_unit' => 'mS/cm',
                 'is_valid' => true,
-                'validity_notes' => 'Complete calibrated 4-channel telemetry record',
+                'validity_notes' => 'Complete calibrated 3-channel telemetry record',
                 'calibration_metadata' => [
                     'calibrated' => true,
                     'calibrated_at' => '2025-05-01',
@@ -144,7 +138,7 @@ class SoilSampleSeeder extends Seeder
 
         $assessmentService->evaluateSample($sample16, $reading16);
 
-        // 4. Sample SS-2025-015 (High salinity and low pH stress test)
+        // 4. Sample SS-2025-015 (Low pH and high temperature stress test)
         $sample15 = SoilSample::updateOrCreate(
             ['sample_code' => 'SS-2025-015'],
             [
@@ -157,7 +151,7 @@ class SoilSampleSeeder extends Seeder
                 'testing_method' => 'prototype_sensor',
                 'source_type' => 'demo',
                 'assessment_status' => 'incomplete',
-                'notes' => 'Late afternoon test run with high salinity reading.',
+                'notes' => 'Late afternoon test run with acidic soil pH reading.',
                 'operator_name' => 'Juan Dela Cruz',
                 'device_id' => $device?->id,
                 'user_id' => $user?->id,
@@ -172,8 +166,6 @@ class SoilSampleSeeder extends Seeder
                 'moisture' => 38.00,
                 'moisture_unit' => 'raw index',
                 'temperature' => 32.00,
-                'ec' => 3.80,
-                'ec_unit' => 'mS/cm',
                 'is_valid' => true,
                 'recorded_at' => Carbon::parse('2025-05-03 16:22:00'),
                 'data_source' => 'demo',

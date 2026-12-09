@@ -198,8 +198,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
     }
 
-    // Initialize Chart.js 4-Sensor Trend Lines on Sample History page (lazy-loaded)
-    // Left Y-axis: Soil pH & EC (mS/cm); Right Y-axis: Calibrated Moisture (%) & Temperature (°C)
+    // Initialize Chart.js 3-Sensor Trend Lines on Sample History page (lazy-loaded)
+    // Left Y-axis: Soil pH; Right Y-axis: Calibrated Moisture (%) & Temperature (°C)
     const sensorCanvas = document.getElementById('sensorTrendChart');
     if (sensorCanvas && sensorCanvas.dataset.trend) {
         try {
@@ -218,18 +218,6 @@ document.addEventListener('DOMContentLoaded', async () => {
                                 yAxisID: 'yLeft',
                                 borderColor: '#166534',
                                 backgroundColor: 'rgba(22, 101, 52, 0.12)',
-                                tension: 0.3,
-                                spanGaps: true,
-                                pointRadius: 4,
-                                pointHoverRadius: 6,
-                                borderWidth: 2.5,
-                            },
-                            {
-                                label: 'EC (mS/cm)',
-                                data: trend.ec,
-                                yAxisID: 'yLeft',
-                                borderColor: '#7c3aed',
-                                backgroundColor: 'rgba(124, 58, 237, 0.12)',
                                 tension: 0.3,
                                 spanGaps: true,
                                 pointRadius: 4,
@@ -289,7 +277,6 @@ document.addEventListener('DOMContentLoaded', async () => {
                                         }
                                         const units = {
                                             'Soil pH': 'pH',
-                                            'EC (mS/cm)': 'mS/cm',
                                             'Moisture (%)': '%',
                                             'Temperature (°C)': '°C',
                                         };
@@ -310,7 +297,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                                 },
                                 title: {
                                     display: true,
-                                    text: 'pH / EC (mS/cm)',
+                                    text: 'Soil pH',
                                     color: '#526174',
                                     font: { family: 'Inter, sans-serif', size: 11, weight: '600' },
                                 },

@@ -117,8 +117,8 @@ DATASET_CAVEATS = {
         "overlap, so accuracy here should be treated as an upper-bound benchmark rather than field yield accuracy."
     ),
     "sensor_alignment_note": (
-        "Kaggle's dataset does not contain Electrical Conductivity (EC) or Soil Moisture (% VWC). "
-        "Laravel pairs FastAPI Top-3 crop predictions with deterministic FAO EcoCrop EC, pH, "
+        "Kaggle's dataset does not contain Soil Moisture (% VWC). "
+        "Laravel pairs FastAPI Top-3 crop predictions with deterministic FAO EcoCrop pH, "
         "calibrated moisture, and soil temperature guardrails via CropSuitabilityService."
     ),
 }
@@ -424,7 +424,7 @@ def render_markdown_report(metadata: dict[str, Any]) -> str:
         f"- **Dataset:** {metadata['dataset_notes']['dataset_name']} (`{cleaning['rows_raw']}` rows, `{len(classes)}` balanced crop classes).",
         f"- **Why N-P-K are removed:** {metadata['dataset_notes']['npk_exclusion_note']}",
         f"- **Rainfall window alignment:** {metadata['dataset_notes']['rainfall_scale_note']}",
-        f"- **Soil EC / Moisture guardrail:** {metadata['dataset_notes']['sensor_alignment_note']}",
+        f"- **Soil Moisture guardrail:** {metadata['dataset_notes']['sensor_alignment_note']}",
         "",
         "## 2. Cleaning & Leakage Audit",
         "",

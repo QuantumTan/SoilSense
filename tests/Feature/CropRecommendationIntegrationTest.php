@@ -286,11 +286,8 @@ class CropRecommendationIntegrationTest extends TestCase
                         'fertilizer',
                         'before_ph',
                         'after_ph',
-                        'before_ec',
-                        'after_ec',
                         'unlocked_crops',
                         'top_post_treatment_crops',
-                        'salinity_warnings',
                     ],
                 ],
             ]);

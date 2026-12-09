@@ -29,8 +29,8 @@ class PostFertilizerCropSimulator
     ) {}
 
     /**
-     * Estimate post-treatment soil pH and root-zone salinity EC shifts after applying the
-     * recommended fertilizer, then re-evaluate crop suitability and optional cached/live ML climate predictions
+     * Estimate post-treatment soil pH shifts after applying the recommended fertilizer,
+     * then re-evaluate crop suitability and optional cached/live ML climate predictions
      * without altering stored sensor telemetry or claiming unmeasured N-P-K levels.
      *
      * @param Collection<int, CropProfile>|null $allCrops
@@ -49,7 +49,7 @@ class PostFertilizerCropSimulator
             return null;
         }
 
-        if ($reading->ph === null && $reading->ec === null) {
+        if ($reading->ph === null) {
             return null;
         }
 
@@ -77,31 +77,23 @@ class PostFertilizerCropSimulator
             ? max(0.0, (float) $splitSchedule[0]['dose_kg_ha'])
             : $dose;
 
-        [$phDelta, $ecDelta, $mechanismNote] = $this->estimateChemistryShift(
+        [$phDelta, $mechanismNote] = $this->estimateChemistryShift(
             $product,
-            $reading->ph !== null ? (float) $reading->ph : null,
-            $reading->ec !== null ? (float) $reading->ec : null,
+            (float) $reading->ph,
             $firstAppDose,
             $sample->soil_type
         );
 
         $projectedReading = clone $reading;
-        $projectedPh = $reading->ph !== null
-            ? round(max(0.0, min(14.0, ((float) $reading->ph) + $phDelta)), 2)
-            : null;
-        $projectedEc = $reading->ec !== null
-            ? round(max(0.0, min(30.0, ((float) $reading->ec) + $ecDelta)), 2)
-            : null;
+        $projectedPh = round(max(0.0, min(14.0, ((float) $reading->ph) + $phDelta)), 2);
 
         $projectedReading->ph = $projectedPh;
-        $projectedReading->ec = $projectedEc;
 
         $beforeEvaluations = $this->resolveBeforeEvaluations($sample, $reading, $allCrops, $beforeEvaluationModels);
         $afterEvaluations = collect($this->cropSuitabilityService->evaluateAllCrops($allCrops, $projectedReading));
         $cropsById = $allCrops->keyBy('id');
 
         $unlocked = [];
-        $salinityWarnings = [];
         $topPostTreatment = [];
 
         foreach ($afterEvaluations as $after) {
@@ -132,15 +124,6 @@ class PostFertilizerCropSimulator
                     'before_score' => round($beforeScore, 1),
                     'after_score' => round($afterScore, 1),
                     'score_gain' => round($afterScore - $beforeScore, 1),
-                ];
-            }
-
-            $maxEc = $cropModel->requirements?->max_ec !== null ? (float) $cropModel->requirements->max_ec : null;
-            if ($projectedEc !== null && $maxEc !== null && $projectedEc > $maxEc && ($before['ec_status'] ?? '') !== 'limiting') {
-                $salinityWarnings[] = [
-                    'name' => $cropModel->name,
-                    'max_ec' => $maxEc,
-                    'projected_ec' => $projectedEc,
                 ];
             }
 
@@ -195,16 +178,12 @@ class PostFertilizerCropSimulator
             'fertilizer' => $product,
             'dose_kg_ha' => $dose,
             'first_application_kg_ha' => round($firstAppDose, 1),
-            'before_ph' => $reading->ph !== null ? round((float) $reading->ph, 2) : null,
+            'before_ph' => round((float) $reading->ph, 2),
             'after_ph' => $projectedPh,
             'ph_delta' => round($phDelta, 2),
-            'before_ec' => $reading->ec !== null ? round((float) $reading->ec, 2) : null,
-            'after_ec' => $projectedEc,
-            'ec_delta' => round($ecDelta, 2),
             'mechanism_note' => $mechanismNote,
             'unlocked_crops' => array_slice($unlocked, 0, 4),
             'top_post_treatment_crops' => array_slice($topPostTreatment, 0, 4),
-            'salinity_warnings' => array_slice($salinityWarnings, 0, 4),
             'projected_ml' => $projectedMl,
             'projected_ml_stale' => $projectedMlStale,
         ];
@@ -244,7 +223,6 @@ class PostFertilizerCropSimulator
                     'crop_id' => $eval->crop_profile_id,
                     'suitability_tier' => $eval->suitability_tier,
                     'match_score' => $eval->match_score,
-                    'ec_status' => $eval->ec_status,
                 ],
             ]);
         }
@@ -283,22 +261,20 @@ class PostFertilizerCropSimulator
     }
 
     /**
-     * Estimate conservative pH buffer and transient root-zone salinity EC shift from product chemistry.
+     * Estimate conservative pH buffer shift from product chemistry.
      *
-     * @return array{0: float, 1: float, 2: string}
+     * @return array{0: float, 1: string}
      */
     protected function estimateChemistryShift(
         string $product,
         ?float $ph,
-        ?float $ec,
         float $firstAppDoseKgHa,
         ?string $soilType
     ): array {
         if ($firstAppDoseKgHa <= 0.0) {
             return [
                 0.0,
-                0.0,
-                "Zero initial {$product} application dose; no short-term soil pH or root-zone EC shift is projected.",
+                "Zero initial {$product} application dose; no short-term soil pH shift is projected.",
             ];
         }
 
@@ -307,7 +283,6 @@ class PostFertilizerCropSimulator
             'clay' => 0.8,
             default => 1.0,
         };
-        $doseRatio = min(1.5, max(0.25, $firstAppDoseKgHa / 120.0));
 
         if ($product === 'Compost') {
             $phShift = match (true) {
@@ -316,11 +291,9 @@ class PostFertilizerCropSimulator
                 $ph < 6.8 => round(min(0.15, 6.8 - $ph), 2),
                 default => 0.0,
             };
-            $ecShift = $ec !== null ? round(0.08 * $doseRatio, 2) : 0.0;
             return [
                 $phShift,
-                $ecShift,
-                'Organic matter incorporation buffers acidic root zones toward near-neutral pH with minimal salt buildup.',
+                'Organic matter incorporation buffers acidic root zones toward near-neutral pH.',
             ];
         }
 
@@ -330,29 +303,18 @@ class PostFertilizerCropSimulator
                 $ph > 7.3 => round(-0.45 * $bufferScale, 2),
                 default => -0.15,
             };
-            $ecShift = $ec !== null ? round(0.18 * $doseRatio, 2) : 0.0;
             return [
                 $phShift,
-                $ecShift,
                 'Acid-forming sulfate lowers alkaline soil pH slightly while relieving micronutrient lockup.',
             ];
         }
 
-        // Granular salt-index fertilizers (Urea, DAP, MOP, NPK, SSP)
-        $saltFactor = match ($product) {
-            'MOP' => 0.42,
-            'Urea' => 0.30,
-            'NPK' => 0.32,
-            'DAP' => 0.24,
-            default => 0.20,
-        };
+        // Granular mineral fertilizers (Urea, DAP, MOP, NPK, SSP)
         $phDrift = ($ph !== null && $ph > 6.2) ? -0.12 : 0.0;
-        $ecShift = $ec !== null ? round($saltFactor * $doseRatio, 2) : 0.0;
 
         return [
             $phDrift,
-            $ecShift,
-            "Applies {$product} to address primary crop nutrient demand; models transient root-zone EC increase from soluble salts while soil N-P-K remains unmeasured.",
+            "Applies {$product} to address primary crop nutrient demand; models slight short-term pH drift while soil N-P-K remains unmeasured.",
         ];
     }
 }

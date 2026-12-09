@@ -79,16 +79,6 @@
                 <x-badge tone="green">Reporting</x-badge>
                 <span><small>Calibration</small><b>Factory digital probe</b></span>
             </div>
-
-            <div class="sensor-row">
-                <span class="sensor-status gray" aria-hidden="true"></span>
-                <div>
-                    <b>EC probe</b>
-                    <small>Output unit: mS/cm</small>
-                </div>
-                <x-badge tone="gray">Optional</x-badge>
-                <span><small>Calibration</small><b>Verify 1.41 mS/cm ref</b></span>
-            </div>
         </section>
 
         <!-- API Endpoint Communication Panel -->
@@ -198,29 +188,6 @@
                     </div>
                 </div>
             </div>
-
-            <!-- EC Tile -->
-            <div class="sim-tile">
-                <div class="sim-tile-header">
-                    <div class="sim-tile-info">
-                        <span class="sim-tile-icon"><x-icon name="bolt" :size="18" /></span>
-                        <div>
-                            <b>Salinity (EC)</b>
-                            <small>EC probe · GPIO 32</small>
-                        </div>
-                    </div>
-                    <span class="sim-value-pill" id="simEcDisplay">1.20 mS/cm</span>
-                </div>
-                <div class="sim-slider-wrap">
-                    <label for="simEcSlider" class="sr-only">Simulated Salinity EC in mS/cm (0.0 to 4.0)</label>
-                    <input type="range" class="sim-slider" id="simEcSlider" min="0.0" max="4.0" step="0.05" value="1.2" aria-valuetext="1.20 mS/cm">
-                    <div class="sim-range-labels">
-                        <span>0.0 Low Salt</span>
-                        <span>2.0 Limit</span>
-                        <span>4.0 Saline</span>
-                    </div>
-                </div>
-            </div>
         </div>
 
         <div class="sim-footer">
@@ -233,9 +200,9 @@
 
                 <div class="sim-presets">
                     <span class="sim-presets-label">Presets:</span>
-                    <button type="button" class="sim-preset-btn" data-ph="6.5" data-moisture="60" data-temp="26" data-ec="1.2">Optimal Loam</button>
-                    <button type="button" class="sim-preset-btn" data-ph="5.2" data-moisture="22" data-temp="34" data-ec="0.6">Acidic / Dry</button>
-                    <button type="button" class="sim-preset-btn" data-ph="7.8" data-moisture="75" data-temp="31" data-ec="3.2">Saline / Wet</button>
+                    <button type="button" class="sim-preset-btn" data-ph="6.5" data-moisture="60" data-temp="26">Optimal Loam</button>
+                    <button type="button" class="sim-preset-btn" data-ph="5.2" data-moisture="22" data-temp="34">Acidic / Dry</button>
+                    <button type="button" class="sim-preset-btn" data-ph="7.8" data-moisture="75" data-temp="31">Alkaline / Wet</button>
                 </div>
             </div>
 
@@ -277,15 +244,14 @@
                         $logReading->ph,
                         $logReading->moisture,
                         $logReading->temperature,
-                        $logReading->ec,
                     ])->filter(fn ($v) => $v !== null)->count();
-                    $hasWarning = ($logReading->moisture_unit === 'raw index') || ($paramCount < 4) || !$logReading->is_valid;
+                    $hasWarning = ($logReading->moisture_unit === 'raw index') || ($paramCount < 3) || !$logReading->is_valid;
                     $eventLabel = $logReading->is_valid
                         ? ucfirst($logReading->data_source ?? 'demo') . ' packet recorded (' . ($logReading->soilSample?->sample_code ?? 'Sample #' . $logReading->soil_sample_id) . ')'
                         : 'Packet flagged invalid';
                     $noteLabel = $logReading->moisture_unit === 'raw index'
                         ? "{$paramCount} readings stored · Moisture uncalibrated"
-                        : "{$paramCount} of 4 channels stored";
+                        : "{$paramCount} of 3 channels stored";
                 @endphp
                 <div class="log-row" data-type="{{ $hasWarning ? 'warning' : 'info' }}">
                     <span class="log-dot {{ $hasWarning ? 'amber' : '' }}" aria-hidden="true"></span>

@@ -27,7 +27,7 @@ class CropPredictionService
     /**
      * Predict Top-3 candidate crops from soil pH and Open-Meteo seasonal climate (NO N-P-K inputs)
      * via FastAPI `/predict-crop`, falling back deterministically to FAO suitability ranking when
-     * 4-sensor telemetry is incomplete/uncalibrated or when the ML service is unreachable/low-confidence.
+     * 3-sensor telemetry is incomplete/uncalibrated or when the ML service is unreachable/low-confidence.
      *
      * @throws InvalidArgumentException When sensor values violate physical bounds.
      */
@@ -39,12 +39,12 @@ class CropPredictionService
     ): array {
         $this->validatePhysicalBounds($reading);
 
-        // Missing any of the 4 ESP32 sensors -> deterministic FAO fallback (no ML HTTP call)
-        if ($reading->ph === null || $reading->ec === null || $reading->moisture === null || $reading->temperature === null) {
+        // Missing any of the 3 ESP32 sensors -> deterministic FAO fallback (no ML HTTP call)
+        if ($reading->ph === null || $reading->moisture === null || $reading->temperature === null) {
             return $this->buildFallbackPrediction(
                 $reading,
                 $assessment,
-                'Incomplete 4-sensor telemetry (pH, EC, calibrated moisture, and soil temperature are required for ML crop prediction); using deterministic FAO suitability fallback.'
+                'Incomplete 3-sensor telemetry (pH, calibrated moisture, and soil temperature are required for ML crop prediction); using deterministic FAO suitability fallback.'
             );
         }
 
@@ -245,9 +245,6 @@ class CropPredictionService
     {
         if ($reading->ph !== null && ((float) $reading->ph < 0.0 || (float) $reading->ph > 14.0)) {
             throw new InvalidArgumentException('Soil pH must be within physical bounds (0–14).');
-        }
-        if ($reading->ec !== null && ((float) $reading->ec < 0.0 || (float) $reading->ec > 30.0)) {
-            throw new InvalidArgumentException('Electrical conductivity must be within physical bounds (0–30 mS/cm).');
         }
         if ($reading->moisture !== null && (float) $reading->moisture < 0.0) {
             throw new InvalidArgumentException('Soil moisture cannot be negative.');

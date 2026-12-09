@@ -186,8 +186,6 @@ class MobileApiController extends Controller
                 'moisture' => $reading->moisture !== null ? (float) $reading->moisture : null,
                 'moisture_unit' => $reading->moisture_unit,
                 'temperature' => $reading->temperature !== null ? (float) $reading->temperature : null,
-                'ec' => $reading->ec !== null ? (float) $reading->ec : null,
-                'ec_unit' => $reading->ec_unit,
                 'is_demo' => $isDemo,
                 'data_source' => $reading->data_source,
                 'recorded_at' => $reading->recorded_at->toIso8601String(),
@@ -221,7 +219,6 @@ class MobileApiController extends Controller
                     'ph' => $r->ph !== null ? (float) $r->ph : null,
                     'moisture' => $r->moisture !== null ? (float) $r->moisture : null,
                     'temperature' => $r->temperature !== null ? (float) $r->temperature : null,
-                    'ec' => $r->ec !== null ? (float) $r->ec : null,
                 ];
             });
 
@@ -266,7 +263,6 @@ class MobileApiController extends Controller
                     'max_moisture' => $req->max_moisture !== null ? (float) $req->max_moisture : null,
                     'min_temp' => $req->min_temperature !== null ? (float) $req->min_temperature : null,
                     'max_temp' => $req->max_temperature !== null ? (float) $req->max_temperature : null,
-                    'max_ec' => $req->max_ec !== null ? (float) $req->max_ec : null,
                 ] : null,
             ];
         });
@@ -372,7 +368,6 @@ class MobileApiController extends Controller
                 isset($validated['ph'])
                 || isset($validated['moisture'])
                 || isset($validated['temperature'])
-                || isset($validated['ec'])
             ) {
                 $moistureUnit = $validated['moisture_unit'] ?? null;
                 if ($moistureUnit === null || trim((string) $moistureUnit) === '') {
@@ -389,8 +384,6 @@ class MobileApiController extends Controller
                     'moisture' => $validated['moisture'] ?? null,
                     'moisture_unit' => $moistureUnit,
                     'temperature' => $validated['temperature'] ?? null,
-                    'ec' => $validated['ec'] ?? null,
-                    'ec_unit' => $validated['ec_unit'] ?? 'mS/cm',
                     'is_valid' => true,
                     'data_source' => $sourceType,
                 ]);
@@ -628,11 +621,11 @@ class MobileApiController extends Controller
         if (!$recommendation) {
             if (
                 !$reading
-                || ($reading->ph === null && $reading->moisture === null && $reading->temperature === null && $reading->ec === null)
+                || ($reading->ph === null && $reading->moisture === null && $reading->temperature === null)
             ) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'At least one soil sensor measurement (pH, moisture, temperature, or EC) is required before generating a fertilizer recommendation.',
+                    'message' => 'At least one soil sensor measurement (pH, moisture, or temperature) is required before generating a fertilizer recommendation.',
                     'code' => 'TELEMETRY_REQUIRED',
                 ], Response::HTTP_UNPROCESSABLE_ENTITY);
             }
@@ -697,11 +690,11 @@ class MobileApiController extends Controller
         $reading = $sample->latestReading;
         if (
             !$reading
-            || ($reading->ph === null && $reading->moisture === null && $reading->temperature === null && $reading->ec === null)
+            || ($reading->ph === null && $reading->moisture === null && $reading->temperature === null)
         ) {
             return response()->json([
                 'success' => false,
-                'message' => 'At least one soil sensor measurement (pH, moisture, temperature, or EC) is required to generate a fertilizer recommendation.',
+                'message' => 'At least one soil sensor measurement (pH, moisture, or temperature) is required to generate a fertilizer recommendation.',
                 'code' => 'TELEMETRY_REQUIRED',
             ], Response::HTTP_UNPROCESSABLE_ENTITY);
         }
@@ -783,11 +776,11 @@ class MobileApiController extends Controller
         if (!$recommendation) {
             if (
                 !$reading
-                || ($reading->ph === null && $reading->moisture === null && $reading->temperature === null && $reading->ec === null)
+                || ($reading->ph === null && $reading->moisture === null && $reading->temperature === null)
             ) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'At least one soil sensor measurement (pH, moisture, temperature, or EC) is required before generating a crop ML recommendation.',
+                    'message' => 'At least one soil sensor measurement (pH, moisture, or temperature) is required before generating a crop ML recommendation.',
                     'code' => 'TELEMETRY_REQUIRED',
                 ], Response::HTTP_UNPROCESSABLE_ENTITY);
             }
@@ -847,11 +840,11 @@ class MobileApiController extends Controller
         $reading = $sample->latestReading;
         if (
             !$reading
-            || ($reading->ph === null && $reading->moisture === null && $reading->temperature === null && $reading->ec === null)
+            || ($reading->ph === null && $reading->moisture === null && $reading->temperature === null)
         ) {
             return response()->json([
                 'success' => false,
-                'message' => 'At least one soil sensor measurement (pH, moisture, temperature, or EC) is required to generate a crop ML recommendation.',
+                'message' => 'At least one soil sensor measurement (pH, moisture, or temperature) is required to generate a crop ML recommendation.',
                 'code' => 'TELEMETRY_REQUIRED',
             ], Response::HTTP_UNPROCESSABLE_ENTITY);
         }

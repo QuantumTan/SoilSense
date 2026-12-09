@@ -50,14 +50,14 @@ return [
     |--------------------------------------------------------------------------
     | FAO / EcoCrop Physical Guardrails for Kaggle 22-Crop ML Classes
     |--------------------------------------------------------------------------
-    | Kaggle Crop_recommendation.csv excludes EC and Soil Moisture. These
-    | bounds enforce SoilSense hardware EC, pH, moisture, and temperature gates.
+    | Kaggle Crop_recommendation.csv excludes Soil Moisture. These
+    | bounds enforce SoilSense hardware pH, moisture, and temperature gates.
     */
     'guardrails' => [
         'rice' => [
             'display_name' => 'Rice',
             'catalog_alias' => 'Rice',
-            'min_ph' => 4.5, 'max_ph' => 9.0, 'max_ec' => 3.0,
+            'min_ph' => 4.5, 'max_ph' => 9.0,
             'min_moisture' => 55.0, 'max_moisture' => 95.0,
             'min_temp' => 10.0, 'max_temp' => 36.0,
             'citation' => 'FAO EcoCrop / Paper 29 / PhilRice',
@@ -65,7 +65,7 @@ return [
         'maize' => [
             'display_name' => 'Sweet Corn (Maize)',
             'catalog_alias' => 'Sweet Corn',
-            'min_ph' => 5.8, 'max_ph' => 7.0, 'max_ec' => 2.5,
+            'min_ph' => 5.8, 'max_ph' => 7.0,
             'min_moisture' => 50.0, 'max_moisture' => 75.0,
             'min_temp' => 18.0, 'max_temp' => 34.0,
             'citation' => 'FAO EcoCrop / CIMMYT',
@@ -73,7 +73,7 @@ return [
         'chickpea' => [
             'display_name' => 'Chickpea',
             'catalog_alias' => null,
-            'min_ph' => 6.0, 'max_ph' => 8.5, 'max_ec' => 2.0,
+            'min_ph' => 6.0, 'max_ph' => 8.5,
             'min_moisture' => 25.0, 'max_moisture' => 60.0,
             'min_temp' => 15.0, 'max_temp' => 30.0,
             'citation' => 'FAO EcoCrop',
@@ -81,7 +81,7 @@ return [
         'kidneybeans' => [
             'display_name' => 'Kidney Beans',
             'catalog_alias' => null,
-            'min_ph' => 5.5, 'max_ph' => 7.0, 'max_ec' => 1.0,
+            'min_ph' => 5.5, 'max_ph' => 7.0,
             'min_moisture' => 40.0, 'max_moisture' => 70.0,
             'min_temp' => 15.0, 'max_temp' => 28.0,
             'citation' => 'FAO Paper 29',
@@ -89,7 +89,7 @@ return [
         'pigeonpeas' => [
             'display_name' => 'Pigeon Peas',
             'catalog_alias' => null,
-            'min_ph' => 5.0, 'max_ph' => 7.5, 'max_ec' => 1.8,
+            'min_ph' => 5.0, 'max_ph' => 7.5,
             'min_moisture' => 25.0, 'max_moisture' => 65.0,
             'min_temp' => 18.0, 'max_temp' => 35.0,
             'citation' => 'FAO EcoCrop',
@@ -97,7 +97,7 @@ return [
         'mothbeans' => [
             'display_name' => 'Moth Beans',
             'catalog_alias' => null,
-            'min_ph' => 5.5, 'max_ph' => 8.5, 'max_ec' => 2.5,
+            'min_ph' => 5.5, 'max_ph' => 8.5,
             'min_moisture' => 20.0, 'max_moisture' => 55.0,
             'min_temp' => 22.0, 'max_temp' => 38.0,
             'citation' => 'FAO EcoCrop',
@@ -105,7 +105,7 @@ return [
         'mungbean' => [
             'display_name' => 'Mungbean',
             'catalog_alias' => 'Mungbean',
-            'min_ph' => 4.3, 'max_ph' => 8.3, 'max_ec' => 1.8,
+            'min_ph' => 4.3, 'max_ph' => 8.3,
             'min_moisture' => 35.0, 'max_moisture' => 65.0,
             'min_temp' => 8.0, 'max_temp' => 40.0,
             'citation' => 'FAO EcoCrop / DA-BAR',
@@ -113,7 +113,7 @@ return [
         'blackgram' => [
             'display_name' => 'Blackgram',
             'catalog_alias' => null,
-            'min_ph' => 6.0, 'max_ph' => 7.8, 'max_ec' => 1.8,
+            'min_ph' => 6.0, 'max_ph' => 7.8,
             'min_moisture' => 35.0, 'max_moisture' => 65.0,
             'min_temp' => 22.0, 'max_temp' => 35.0,
             'citation' => 'FAO EcoCrop',
@@ -121,7 +121,7 @@ return [
         'lentil' => [
             'display_name' => 'Lentil',
             'catalog_alias' => null,
-            'min_ph' => 5.8, 'max_ph' => 8.0, 'max_ec' => 1.7,
+            'min_ph' => 5.8, 'max_ph' => 8.0,
             'min_moisture' => 25.0, 'max_moisture' => 55.0,
             'min_temp' => 15.0, 'max_temp' => 30.0,
             'citation' => 'FAO EcoCrop',
@@ -129,7 +129,7 @@ return [
         'pomegranate' => [
             'display_name' => 'Pomegranate',
             'catalog_alias' => null,
-            'min_ph' => 5.5, 'max_ph' => 7.5, 'max_ec' => 3.5,
+            'min_ph' => 5.5, 'max_ph' => 7.5,
             'min_moisture' => 30.0, 'max_moisture' => 65.0,
             'min_temp' => 15.0, 'max_temp' => 35.0,
             'citation' => 'FAO EcoCrop',
@@ -137,7 +137,7 @@ return [
         'banana' => [
             'display_name' => 'Banana',
             'catalog_alias' => 'Banana',
-            'min_ph' => 4.0, 'max_ph' => 8.4, 'max_ec' => 1.5,
+            'min_ph' => 4.0, 'max_ph' => 8.4,
             'min_moisture' => 50.0, 'max_moisture' => 80.0,
             'min_temp' => 12.0, 'max_temp' => 42.0,
             'citation' => 'FAO EcoCrop / PCAARRD',
@@ -145,7 +145,7 @@ return [
         'mango' => [
             'display_name' => 'Mango',
             'catalog_alias' => 'Mango',
-            'min_ph' => 4.3, 'max_ph' => 8.5, 'max_ec' => 2.0,
+            'min_ph' => 4.3, 'max_ph' => 8.5,
             'min_moisture' => 35.0, 'max_moisture' => 65.0,
             'min_temp' => 8.0, 'max_temp' => 48.0,
             'citation' => 'FAO EcoCrop / DA-BAR',
@@ -153,7 +153,7 @@ return [
         'grapes' => [
             'display_name' => 'Grapes',
             'catalog_alias' => null,
-            'min_ph' => 5.5, 'max_ph' => 7.0, 'max_ec' => 1.5,
+            'min_ph' => 5.5, 'max_ph' => 7.0,
             'min_moisture' => 35.0, 'max_moisture' => 65.0,
             'min_temp' => 12.0, 'max_temp' => 34.0,
             'citation' => 'FAO Paper 29',
@@ -161,7 +161,7 @@ return [
         'watermelon' => [
             'display_name' => 'Watermelon',
             'catalog_alias' => 'Watermelon',
-            'min_ph' => 5.5, 'max_ph' => 7.5, 'max_ec' => 2.2,
+            'min_ph' => 5.5, 'max_ph' => 7.5,
             'min_moisture' => 40.0, 'max_moisture' => 70.0,
             'min_temp' => 15.0, 'max_temp' => 40.0,
             'citation' => 'FAO EcoCrop / DA-BAR',
@@ -169,7 +169,7 @@ return [
         'muskmelon' => [
             'display_name' => 'Muskmelon',
             'catalog_alias' => null,
-            'min_ph' => 6.0, 'max_ph' => 7.2, 'max_ec' => 2.2,
+            'min_ph' => 6.0, 'max_ph' => 7.2,
             'min_moisture' => 40.0, 'max_moisture' => 70.0,
             'min_temp' => 22.0, 'max_temp' => 35.0,
             'citation' => 'FAO Paper 29',
@@ -177,7 +177,7 @@ return [
         'apple' => [
             'display_name' => 'Apple',
             'catalog_alias' => null,
-            'min_ph' => 5.5, 'max_ph' => 7.0, 'max_ec' => 1.7,
+            'min_ph' => 5.5, 'max_ph' => 7.0,
             'min_moisture' => 40.0, 'max_moisture' => 70.0,
             'min_temp' => 10.0, 'max_temp' => 26.0,
             'citation' => 'FAO EcoCrop',
@@ -185,7 +185,7 @@ return [
         'orange' => [
             'display_name' => 'Orange',
             'catalog_alias' => null,
-            'min_ph' => 5.5, 'max_ph' => 7.5, 'max_ec' => 1.7,
+            'min_ph' => 5.5, 'max_ph' => 7.5,
             'min_moisture' => 40.0, 'max_moisture' => 70.0,
             'min_temp' => 15.0, 'max_temp' => 33.0,
             'citation' => 'FAO Paper 29',
@@ -193,7 +193,7 @@ return [
         'papaya' => [
             'display_name' => 'Papaya',
             'catalog_alias' => 'Papaya',
-            'min_ph' => 4.5, 'max_ph' => 8.0, 'max_ec' => 2.0,
+            'min_ph' => 4.5, 'max_ph' => 8.0,
             'min_moisture' => 45.0, 'max_moisture' => 75.0,
             'min_temp' => 12.0, 'max_temp' => 44.0,
             'citation' => 'FAO EcoCrop / DA-BAR',
@@ -201,7 +201,7 @@ return [
         'coconut' => [
             'display_name' => 'Coconut',
             'catalog_alias' => 'Coconut',
-            'min_ph' => 4.3, 'max_ph' => 8.7, 'max_ec' => 4.0,
+            'min_ph' => 4.3, 'max_ph' => 8.7,
             'min_moisture' => 45.0, 'max_moisture' => 80.0,
             'min_temp' => 14.0, 'max_temp' => 38.0,
             'citation' => 'FAO EcoCrop / PCA',
@@ -209,7 +209,7 @@ return [
         'cotton' => [
             'display_name' => 'Cotton',
             'catalog_alias' => null,
-            'min_ph' => 5.8, 'max_ph' => 8.0, 'max_ec' => 7.7,
+            'min_ph' => 5.8, 'max_ph' => 8.0,
             'min_moisture' => 35.0, 'max_moisture' => 65.0,
             'min_temp' => 20.0, 'max_temp' => 36.0,
             'citation' => 'FAO Paper 29',
@@ -217,7 +217,7 @@ return [
         'jute' => [
             'display_name' => 'Jute',
             'catalog_alias' => null,
-            'min_ph' => 5.5, 'max_ph' => 7.5, 'max_ec' => 2.0,
+            'min_ph' => 5.5, 'max_ph' => 7.5,
             'min_moisture' => 50.0, 'max_moisture' => 85.0,
             'min_temp' => 22.0, 'max_temp' => 35.0,
             'citation' => 'FAO EcoCrop',
@@ -225,7 +225,7 @@ return [
         'coffee' => [
             'display_name' => 'Coffee',
             'catalog_alias' => 'Coffee',
-            'min_ph' => 4.0, 'max_ph' => 8.0, 'max_ec' => 1.5,
+            'min_ph' => 4.0, 'max_ph' => 8.0,
             'min_moisture' => 45.0, 'max_moisture' => 75.0,
             'min_temp' => 12.0, 'max_temp' => 36.0,
             'citation' => 'FAO EcoCrop / DA-BAR',

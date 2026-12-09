@@ -47,7 +47,6 @@
         <input type="hidden" name="moisture" id="formMoisture" value="{{ $isManualInitial ? old('moisture', '31') : old('moisture', '') }}">
         <input type="hidden" name="moisture_unit" id="formMoistureUnit" value="{{ old('moisture_unit', 'raw index') }}">
         <input type="hidden" name="temperature" id="formTemp" value="{{ $isManualInitial ? old('temperature', '28') : old('temperature', '') }}">
-        <input type="hidden" name="ec" id="formEc" value="{{ old('ec', '') }}">
 
         <!-- 3-Column Analysis Layout -->
         <div class="analysis-layout">
@@ -198,11 +197,6 @@
                             <b id="liveValTemp">28 °C</b>
                             <small>Stable · demo</small>
                         </div>
-                        <div>
-                            <span><x-icon name="bolt" :size="17" /> EC</span>
-                            <b id="liveValEc">1.15 mS/cm</b>
-                            <small>Stable · demo</small>
-                        </div>
                     </div>
                 </div>
 
@@ -239,11 +233,6 @@
                                 <option value="raw index" {{ old('moisture_unit', 'raw index') === 'raw index' ? 'selected' : '' }}>Raw sensor index (uncalibrated)</option>
                             </select>
                             @error('moisture_unit') <span class="field-error">{{ $message }}</span> @enderror
-                        </label>
-                        <label class="full">
-                            <span>Electrical conductivity (mS/cm, optional)</span>
-                            <input type="number" step="0.01" id="manualEc" value="{{ old('ec', '') }}" min="0" max="30" placeholder="e.g. 1.25 (leave blank if not measured)">
-                            @error('ec') <span class="field-error">{{ $message }}</span> @enderror
                         </label>
                     </div>
                 </div>

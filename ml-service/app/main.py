@@ -97,7 +97,6 @@ TRAINING_CROP_ALIASES: dict[str, str] = {
 
 TRAINING_NUMERIC_BOUNDS: dict[str, tuple[float, float, str]] = {
     "Soil_pH": (4.5, 8.5, "pH"),
-    "Electrical_Conductivity": (0.1, 3.0, "dS/m"),
     "Soil_Moisture": (10.0, 60.0, "%"),
     "Temperature": (10.0, 40.0, "°C"),
 }
@@ -722,7 +721,6 @@ def create_app() -> FastAPI:
 
         feature_row = {
             "Soil_pH": payload.ph,
-            "Electrical_Conductivity": payload.ec,
             "Soil_Moisture": payload.moisture,
             "Temperature": payload.temperature,
             "Crop_Type": normalized_crop,

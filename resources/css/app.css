@@ -647,7 +647,6 @@ footer > small { grid-column: 1 / -1; padding-top: 20px; border-top: 1px solid #
 .sensor-pill { display: inline-flex; align-items: center; gap: 6px; padding: 6px 11px; border-radius: 8px; background: white; border: 1px solid var(--line); font-size: 12px; color: #334155; }
 .sensor-pill strong { font-family: Manrope, sans-serif; color: #0f172a; }
 .sensor-pill .dot-ph { width: 8px; height: 8px; border-radius: 50%; background: #166534; }
-.sensor-pill .dot-ec { width: 8px; height: 8px; border-radius: 50%; background: #7c3aed; }
 .sensor-pill .dot-moisture { width: 8px; height: 8px; border-radius: 50%; background: #1d4ed8; }
 .sensor-pill .dot-temp { width: 8px; height: 8px; border-radius: 50%; background: #b45309; }
 
