@@ -80,14 +80,13 @@ class ScenarioAuditAndEdgeCasesTest extends TestCase
         SensorReading::query()->delete();
         SoilSample::query()->delete();
         IotDevice::query()->delete();
-
-        $user = User::factory()->create();
+        User::query()->delete();
 
         $this->assertDatabaseCount('soil_samples', 0);
         $this->assertDatabaseCount('iot_devices', 0);
         $this->assertDatabaseCount('sensor_readings', 0);
 
-        $response = $this->actingAs($user)->get('/dashboard');
+        $response = $this->get('/dashboard');
 
         $response->assertStatus(200)
             ->assertSee('Soil Overview')
@@ -108,7 +107,7 @@ class ScenarioAuditAndEdgeCasesTest extends TestCase
             'status' => 'online',
         ]);
 
-        $createResponse = $this->actingAs($user)->post('/analysis', [
+        $createResponse = $this->post('/analysis', [
             'name' => 'Organic Garden Bed 01',
             'location' => 'Laguna Sector 4',
             'collected_at' => '2026-10-18',
@@ -126,7 +125,7 @@ class ScenarioAuditAndEdgeCasesTest extends TestCase
 
         $sample = SoilSample::where('name', 'Organic Garden Bed 01')->firstOrFail();
 
-        $reviewResponse = $this->actingAs($user)->get('/report/' . $sample->sample_code);
+        $reviewResponse = $this->get('/report/' . $sample->sample_code);
         $reviewResponse->assertStatus(200)
             ->assertSee($sample->sample_code)
             ->assertSee('Organic Garden Bed 01')
@@ -161,7 +160,7 @@ class ScenarioAuditAndEdgeCasesTest extends TestCase
             'is_valid' => true,
         ]);
 
-        $response = $this->actingAs($user)->get('/report/' . $sample->sample_code);
+        $response = $this->get('/report/' . $sample->sample_code);
 
         $response->assertStatus(200)
             ->assertSee('Pending')
@@ -198,7 +197,7 @@ class ScenarioAuditAndEdgeCasesTest extends TestCase
             'calibration_metadata' => ['calibrated' => false],
         ]);
 
-        $response = $this->actingAs($user)->get('/report/' . $sample->sample_code);
+        $response = $this->get('/report/' . $sample->sample_code);
 
         $response->assertStatus(200)
             ->assertSee('Uncalibrated')
@@ -211,6 +210,7 @@ class ScenarioAuditAndEdgeCasesTest extends TestCase
      */
     public function test_device_disconnection_and_stale_data_are_clearly_indicated(): void
     {
+        IotDevice::query()->delete();
         $user = User::factory()->create();
 
         IotDevice::create([
@@ -222,7 +222,7 @@ class ScenarioAuditAndEdgeCasesTest extends TestCase
             'is_demo' => false,
         ]);
 
-        $response = $this->actingAs($user)->get('/device');
+        $response = $this->get('/device');
 
         $response->assertStatus(200)
             ->assertSee('ESP32-STALE-01')

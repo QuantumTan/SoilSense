@@ -11,6 +11,7 @@ use App\Models\IotDevice;
 use App\Models\SensorReading;
 use App\Models\SoilAssessment;
 use App\Models\SoilSample;
+use App\Models\User;
 use App\Services\CropRecommendationService;
 use App\Services\CropSuitabilityService;
 use App\Services\FertilizerRecommendationService;
@@ -71,19 +72,15 @@ class SoilSenseController extends Controller
     }
 
     /**
-     * Main Overview Dashboard scoped to the authenticated operator.
+     * Main Overview Dashboard.
      */
     public function dashboard(Request $request, SoilAssessmentService $assessmentService): View
     {
-        $user = $request->user();
-        $request->attributes->set('soilsense.current_user', $user);
-
         $latestSample = SoilSample::with([
             'latestReading',
             'latestAssessment.cropEvaluations.crop.requirements',
             'device',
         ])
-            ->where('user_id', $user->id)
             ->latest('collected_at')
             ->first();
 
@@ -136,7 +133,6 @@ class SoilSenseController extends Controller
         }
 
         $samples = SoilSample::with(['latestReading', 'device'])
-            ->where('user_id', $user->id)
             ->latest('collected_at')
             ->take(4)
             ->get()
@@ -156,12 +152,11 @@ class SoilSenseController extends Controller
                 ];
             })->toArray();
 
-        $totalSamplesCount = SoilSample::where('user_id', $user->id)->count();
+        $totalSamplesCount = SoilSample::count();
 
         $cutoff30 = Carbon::now()->subDays(30);
         $cutoff14 = Carbon::now()->subDays(14);
         $phSamples = SoilSample::with('latestReading')
-            ->where('user_id', $user->id)
             ->orderBy('collected_at', 'desc')
             ->take(60)
             ->get(['id', 'collected_at'])
@@ -205,10 +200,10 @@ class SoilSenseController extends Controller
             '30' => $buildPhSeries(30, $cutoff30),
         ];
 
-        $device = ($latestSample?->device && (int) $latestSample->device->user_id === (int) $user->id && $latestSample->device->device_uid === 'ESP32-01')
+        $device = ($latestSample?->device && $latestSample->device->device_uid === 'ESP32-01')
             ? $latestSample->device
-            : (IotDevice::where('user_id', $user->id)->where('device_uid', 'ESP32-01')->first()
-                ?? IotDevice::where('user_id', $user->id)->latest('last_seen_at')->first());
+            : (IotDevice::where('device_uid', 'ESP32-01')->first()
+                ?? IotDevice::latest('last_seen_at')->first());
         $request->attributes->set('soilsense.sidebar_device', $device);
 
         return view('dashboard', [
@@ -230,10 +225,7 @@ class SoilSenseController extends Controller
      */
     public function analysis(Request $request): View
     {
-        $user = $request->user();
-        $request->attributes->set('soilsense.current_user', $user);
-
-        $devices = IotDevice::where('user_id', $user->id)->get();
+        $devices = IotDevice::all();
 
         return view('analysis', [
             'title' => 'Soil Analysis',
@@ -252,11 +244,11 @@ class SoilSenseController extends Controller
         CropRecommendationService $cropRecommendationService
     ): RedirectResponse {
         $validated = $request->validated();
-        $user = $request->user();
+        $operator = User::first();
 
-        ['sample' => $sample, 'reading' => $reading, 'assessment' => $assessment] = DB::transaction(function () use ($validated, $user, $assessmentService): array {
+        ['sample' => $sample, 'reading' => $reading, 'assessment' => $assessment] = DB::transaction(function () use ($validated, $operator, $assessmentService): array {
             $sourceType = ($validated['is_demo'] ?? true) ? 'demo' : 'live';
-            $deviceId = $validated['device_id'] ?? IotDevice::where('user_id', $user->id)->first()?->id;
+            $deviceId = $validated['device_id'] ?? IotDevice::first()?->id;
 
             $sample = SoilSample::create([
                 'sample_code' => 'SS-TMP-' . Str::ulid(),
@@ -270,9 +262,9 @@ class SoilSenseController extends Controller
                 'source_type' => $sourceType,
                 'assessment_status' => 'preliminary',
                 'notes' => $validated['notes'] ?? null,
-                'operator_name' => $user->name,
+                'operator_name' => $operator?->name ?? 'SoilSense Operator',
                 'device_id' => $deviceId,
-                'user_id' => $user->id,
+                'user_id' => $operator?->id,
             ]);
 
             $sample->update([
@@ -324,7 +316,7 @@ class SoilSenseController extends Controller
     }
 
     /**
-     * Recalculate fertilizer recommendation for an owned sample using 4-sensor telemetry + crop/soil type.
+     * Recalculate fertilizer recommendation for a sample using 4-sensor telemetry + crop/soil type.
      */
     public function refreshFertilizer(
         StoreFertilizerRefreshRequest $request,
@@ -333,9 +325,8 @@ class SoilSenseController extends Controller
         CropRecommendationService $cropRecommendationService
     ): RedirectResponse {
         $validated = $request->validated();
-        $user = $request->user();
 
-        $sample = $this->findOwnedSampleOrFail($user->id, $id, [
+        $sample = $this->findSampleOrFail($id, [
             'latestReading.latestCropRecommendation',
             'latestAssessment.cropEvaluations.crop',
         ]);
@@ -380,7 +371,6 @@ class SoilSenseController extends Controller
         } catch (\Throwable $e) {
             Log::warning('Fertilizer recommendation refresh failed.', [
                 'sample_id' => $sample->id,
-                'user_id' => $user->id,
                 'error' => $e->getMessage(),
             ]);
 
@@ -394,7 +384,6 @@ class SoilSenseController extends Controller
             } catch (\Throwable $e) {
                 Log::warning('Cross-sync crop recommendation refresh failed after fertilizer location update.', [
                     'sample_id' => $sample->id,
-                    'user_id' => $user->id,
                     'error' => $e->getMessage(),
                 ]);
             }
@@ -405,7 +394,7 @@ class SoilSenseController extends Controller
     }
 
     /**
-     * Recalculate N-P-K-free ML + Open-Meteo Climate crop recommendation for an owned sample.
+     * Recalculate N-P-K-free ML + Open-Meteo Climate crop recommendation for a sample.
      */
     public function refreshCropRecommendation(
         Request $request,
@@ -413,15 +402,13 @@ class SoilSenseController extends Controller
         CropRecommendationService $cropRecommendationService,
         FertilizerRecommendationService $fertilizerService
     ): RedirectResponse {
-        $user = $request->user();
-
         $validated = $request->validate([
             'location' => ['nullable', 'string', 'max:255'],
             'latitude' => ['nullable', 'numeric', 'between:-90,90'],
             'longitude' => ['nullable', 'numeric', 'between:-180,180'],
         ]);
 
-        $sample = $this->findOwnedSampleOrFail($user->id, $id, [
+        $sample = $this->findSampleOrFail($id, [
             'latestReading.latestFertilizerRecommendation',
             'latestAssessment.cropEvaluations.crop',
         ]);
@@ -456,7 +443,6 @@ class SoilSenseController extends Controller
         } catch (\Throwable $e) {
             Log::warning('Crop ML recommendation refresh failed.', [
                 'sample_id' => $sample->id,
-                'user_id' => $user->id,
                 'error' => $e->getMessage(),
             ]);
 
@@ -476,7 +462,6 @@ class SoilSenseController extends Controller
             } catch (\Throwable $e) {
                 Log::warning('Cross-sync fertilizer refresh failed after crop location update.', [
                     'sample_id' => $sample->id,
-                    'user_id' => $user->id,
                     'error' => $e->getMessage(),
                 ]);
             }
@@ -487,19 +472,15 @@ class SoilSenseController extends Controller
     }
 
     /**
-     * Crop Recommendations catalog scoped to the authenticated user's latest sample.
+     * Crop Recommendations catalog evaluated against the latest sample.
      */
     public function crops(Request $request): View
     {
-        $user = $request->user();
-        $request->attributes->set('soilsense.current_user', $user);
-
         $latestSample = SoilSample::with([
             'latestReading.latestCropRecommendation',
             'latestReading.latestFertilizerRecommendation',
             'latestAssessment.cropEvaluations',
         ])
-            ->where('user_id', $user->id)
             ->latest('collected_at')
             ->first();
 
@@ -613,13 +594,10 @@ class SoilSenseController extends Controller
     }
 
     /**
-     * Individual Crop Profile Details scoped to the authenticated user's latest sample.
+     * Individual Crop Profile Details evaluated against the latest sample.
      */
     public function cropDetail(Request $request, string $name = 'tomato'): View
     {
-        $user = $request->user();
-        $request->attributes->set('soilsense.current_user', $user);
-
         $cleanName = trim(str_replace('-', ' ', $name));
         $slug = strtolower(trim($name));
         $crop = CropProfile::where(function ($q) use ($name, $cleanName, $slug) {
@@ -636,7 +614,6 @@ class SoilSenseController extends Controller
             ->firstOrFail();
 
         $latestSample = SoilSample::with(['latestReading', 'latestAssessment.cropEvaluations'])
-            ->where('user_id', $user->id)
             ->latest('collected_at')
             ->first();
         $reading = $latestSample?->latestReading;
@@ -668,12 +645,10 @@ class SoilSenseController extends Controller
     }
 
     /**
-     * Soil Assessment Report page scoped strictly to the authenticated user.
+     * Soil Assessment Report page.
      */
     public function report(Request $request, ?string $id = null, ?SoilAssessmentService $assessmentService = null): View|RedirectResponse
     {
-        $user = $request->user();
-        $request->attributes->set('soilsense.current_user', $user);
         $assessmentService ??= app(SoilAssessmentService::class);
 
         $relations = [
@@ -684,10 +659,9 @@ class SoilSenseController extends Controller
         ];
 
         if ($id !== null && $id !== '') {
-            $sample = $this->findOwnedSampleOrFail($user->id, $id, $relations);
+            $sample = $this->findSampleOrFail($id, $relations);
         } else {
             $sample = SoilSample::with($relations)
-                ->where('user_id', $user->id)
                 ->latest('collected_at')
                 ->first();
 
@@ -716,7 +690,6 @@ class SoilSenseController extends Controller
                     $sample,
                     $reading,
                     $assessment,
-                    $user,
                     &$fertilizerRecommendation,
                     &$cropRecommendation
                 ): void {
@@ -757,7 +730,6 @@ class SoilSenseController extends Controller
                 Log::warning('Failed to acquire report enrichment lock.', [
                     'sample_id' => $sample->id,
                     'reading_id' => $reading->id,
-                    'user_id' => $user->id,
                     'error' => $e->getMessage(),
                 ]);
             }
@@ -815,7 +787,6 @@ class SoilSenseController extends Controller
         } catch (\Throwable $e) {
             Log::warning('Post-fertilizer simulation failed on report view.', [
                 'sample_id' => $sample->id,
-                'user_id' => $user->id,
                 'error' => $e->getMessage(),
             ]);
             $postFertilizerSimulation = null;
@@ -839,14 +810,11 @@ class SoilSenseController extends Controller
     }
 
     /**
-     * Filterable and Paginable Sample History scoped to the authenticated user.
+     * Filterable and Paginable Sample History.
      */
     public function history(Request $request, SoilAssessmentService $assessmentService): View
     {
-        $user = $request->user();
-        $request->attributes->set('soilsense.current_user', $user);
-
-        $filterQuery = SoilSample::query()->where('user_id', $user->id);
+        $filterQuery = SoilSample::query();
 
         if ($request->filled('search')) {
             $escaped = self::escapeLike((string) $request->search);
@@ -985,16 +953,12 @@ class SoilSenseController extends Controller
     }
 
     /**
-     * Reports and Exports view scoped to the authenticated user.
+     * Reports and Exports view.
      */
     public function reports(Request $request): View
     {
-        $user = $request->user();
-        $request->attributes->set('soilsense.current_user', $user);
-
         $days = (int) $request->input('days', 0);
-        $query = SoilSample::where('user_id', $user->id)
-            ->latest('collected_at');
+        $query = SoilSample::latest('collected_at');
 
         if ($days > 0) {
             $query->where('collected_at', '>=', Carbon::now()->subDays($days));
@@ -1010,22 +974,15 @@ class SoilSenseController extends Controller
     }
 
     /**
-     * Device Monitoring view scoped to the authenticated user's IoT devices.
+     * Device Monitoring view.
      */
     public function device(Request $request): View
     {
-        $user = $request->user();
-        $request->attributes->set('soilsense.current_user', $user);
-
-        $device = IotDevice::where('user_id', $user->id)->where('device_uid', 'ESP32-01')->first()
-            ?? IotDevice::where('user_id', $user->id)->latest('last_seen_at')->first();
+        $device = IotDevice::where('device_uid', 'ESP32-01')->first()
+            ?? IotDevice::latest('last_seen_at')->first();
         $request->attributes->set('soilsense.sidebar_device', $device);
 
         $recentReadings = SensorReading::with('soilSample')
-            ->where(function ($q) use ($user) {
-                $q->whereHas('soilSample', fn ($sq) => $sq->where('user_id', $user->id))
-                    ->orWhereHas('device', fn ($dq) => $dq->where('user_id', $user->id));
-            })
             ->latest('recorded_at')
             ->take(5)
             ->get();
@@ -1038,7 +995,7 @@ class SoilSenseController extends Controller
     }
 
     /**
-     * Server-side authenticated device telemetry simulator proxy (replaces hardcoded JS Bearer token).
+     * Server-side device telemetry simulator proxy (replaces hardcoded JS Bearer token).
      */
     public function simulateDevice(
         Request $request,
@@ -1046,8 +1003,6 @@ class SoilSenseController extends Controller
         FertilizerRecommendationService $fertilizerService,
         CropRecommendationService $cropRecommendationService
     ): JsonResponse {
-        $user = $request->user();
-
         $validated = $request->validate([
             'sample_id' => ['required', 'string', 'max:50'],
             'device_uid' => ['nullable', 'string', 'max:50'],
@@ -1062,7 +1017,7 @@ class SoilSenseController extends Controller
         ]);
 
         $requestedUid = $validated['device_uid'] ?? $validated['device_id'] ?? null;
-        $deviceQuery = IotDevice::where('user_id', $user->id);
+        $deviceQuery = IotDevice::query();
 
         $device = $requestedUid
             ? (clone $deviceQuery)->where('device_uid', $requestedUid)->first()
@@ -1071,7 +1026,7 @@ class SoilSenseController extends Controller
         if (!$device) {
             return response()->json([
                 'success' => false,
-                'error' => 'No registered IoT device was found for your account.',
+                'error' => 'No registered IoT device was found.',
                 'code' => 'DEVICE_NOT_FOUND',
             ], Response::HTTP_NOT_FOUND);
         }
@@ -1084,14 +1039,12 @@ class SoilSenseController extends Controller
             ], Response::HTTP_FORBIDDEN);
         }
 
-        $sample = SoilSample::where('user_id', $user->id)
-            ->where('sample_code', $validated['sample_id'])
-            ->first();
+        $sample = SoilSample::where('sample_code', $validated['sample_id'])->first();
 
         if (!$sample) {
             return response()->json([
                 'success' => false,
-                'error' => "Unknown soil sample: Sample '{$validated['sample_id']}' was not found for your account.",
+                'error' => "Unknown soil sample: Sample '{$validated['sample_id']}' was not found.",
                 'code' => 'SAMPLE_NOT_FOUND',
             ], Response::HTTP_NOT_FOUND);
         }
@@ -1152,7 +1105,7 @@ class SoilSenseController extends Controller
                 'ec' => $ec,
                 'ec_unit' => 'mS/cm',
                 'is_valid' => true,
-                'validity_notes' => 'Ingested via authenticated web device simulator',
+                'validity_notes' => 'Ingested via web device simulator',
                 'calibration_metadata' => $calibrationMetadata,
                 'recorded_at' => Carbon::now(),
                 'data_source' => $device->is_demo ? 'demo' : 'live',
@@ -1250,14 +1203,13 @@ class SoilSenseController extends Controller
     }
 
     /**
-     * Lookup an owned SoilSample by sample_code or numeric ID, aborting 404 if missing or unowned.
+     * Lookup a SoilSample by sample_code or numeric ID, aborting 404 if missing.
      *
      * @param list<string> $relations
      */
-    protected function findOwnedSampleOrFail(int $userId, string $id, array $relations = []): SoilSample
+    protected function findSampleOrFail(string $id, array $relations = []): SoilSample
     {
         return SoilSample::with($relations)
-            ->where('user_id', $userId)
             ->where(function ($q) use ($id) {
                 $q->where('sample_code', $id);
                 if (is_numeric($id)) {

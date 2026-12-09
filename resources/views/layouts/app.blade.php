@@ -16,14 +16,13 @@
     <a href="#main-content" class="skip-link">Skip to main content</a>
     <div class="app-shell">
         @php
-            $authUser = $currentUser ?? auth()->user();
+            $workspaceUser = $currentUser ?? null;
             $navDeviceStatus = $sidebarDevice?->status ?? 'offline';
             $navDeviceOnline = $navDeviceStatus === 'online';
             $navDeviceBadgeTone = $navDeviceOnline ? 'green' : ($navDeviceStatus === 'error' ? 'red' : 'gray');
             $navLastSeen = $sidebarDevice && $sidebarDevice->last_seen_at
                 ? 'Last sync: ' . $sidebarDevice->last_seen_at->diffForHumans()
                 : 'Awaiting telemetry';
-            $logoutAction = \Illuminate\Support\Facades\Route::has('logout') ? route('logout') : url('/logout');
         @endphp
 
         <!-- Sidebar -->
@@ -40,7 +39,7 @@
                 <span class="workspace-icon" aria-hidden="true">UR</span>
                 <span>
                     <b>Research Workspace</b>
-                    <small>{{ $authUser?->organization ?? 'SoilSense field lab' }}</small>
+                    <small>{{ $workspaceUser?->organization ?? 'SoilSense field lab' }}</small>
                 </span>
             </div>
 
@@ -96,24 +95,17 @@
 
             <div class="side-profile-wrap">
                 <a href="{{ route('settings') }}" class="side-profile">
-                    @if(!empty($authUser?->avatar_url))
-                        <img src="{{ $authUser->avatar_url }}" alt="{{ $authUser->name }}" class="avatar avatar-img">
+                    @if(!empty($workspaceUser?->avatar_url))
+                        <img src="{{ $workspaceUser->avatar_url }}" alt="{{ $workspaceUser->name }}" class="avatar avatar-img">
                     @else
-                        <span class="avatar" aria-hidden="true">{{ $authUser?->initials ?? 'SS' }}</span>
+                        <span class="avatar" aria-hidden="true">{{ $workspaceUser?->initials ?? 'SS' }}</span>
                     @endif
                     <span>
-                        <b>{{ $authUser?->name ?? 'SoilSense Operator' }}</b>
-                        <small>{{ $authUser?->role ?? 'Researcher' }}</small>
+                        <b>{{ $workspaceUser?->name ?? 'SoilSense Operator' }}</b>
+                        <small>{{ $workspaceUser?->role ?? 'Researcher' }}</small>
                     </span>
                     <x-icon name="chevron" :size="16" />
                 </a>
-
-                @if($authUser)
-                    <form method="POST" action="{{ $logoutAction }}" class="side-logout-form">
-                        @csrf
-                        <button type="submit" class="btn side-logout-btn" id="sidebarLogoutBtn">Sign out</button>
-                    </form>
-                @endif
             </div>
         </aside>
 

@@ -99,22 +99,13 @@ class SoilSampleBackendTest extends TestCase
         $this->assertTrue($assessment->cropEvaluations()->exists());
     }
 
-    public function test_store_soil_sample_validation_rejects_invalid_sensor_ranges_and_unowned_device(): void
+    public function test_store_soil_sample_validation_rejects_invalid_sensor_ranges_and_nonexistent_device(): void
     {
-        $owner = $this->seededOperator();
-        $otherUser = User::factory()->create();
-        $otherDevice = IotDevice::create([
-            'user_id' => $otherUser->id,
-            'device_uid' => 'ESP32-OTHER-01',
-            'name' => 'Other User Device',
-            'status' => 'online',
-        ]);
-
-        $response = $this->actingAs($owner)->post('/analysis', [
+        $response = $this->post('/analysis', [
             'name' => 'Invalid Test Bed',
             'collected_at' => now()->format('Y-m-d'),
             'testing_method' => 'manual_entry',
-            'device_id' => $otherDevice->id,
+            'device_id' => 999999,
             'ph' => 15.5,
             'moisture' => 140.0,
             'moisture_unit' => '% VWC',
@@ -127,7 +118,7 @@ class SoilSampleBackendTest extends TestCase
     public function test_store_soil_sample_creates_sample_reading_and_assessment(): void
     {
         $owner = $this->seededOperator();
-        $device = IotDevice::where('user_id', $owner->id)->firstOrFail();
+        $device = IotDevice::firstOrFail();
 
         $payload = [
             'name' => 'Automated Backend Test Bed',
@@ -145,7 +136,7 @@ class SoilSampleBackendTest extends TestCase
             'is_demo' => 1,
         ];
 
-        $response = $this->actingAs($owner)->post('/analysis', $payload);
+        $response = $this->post('/analysis', $payload);
 
         $this->assertDatabaseHas('soil_samples', [
             'user_id' => $owner->id,
@@ -171,35 +162,22 @@ class SoilSampleBackendTest extends TestCase
         $response->assertRedirect(route('report', ['id' => $sample->sample_code]));
     }
 
-    public function test_history_filtering_and_web_idor_isolation(): void
+    public function test_history_filtering_works_without_web_login(): void
     {
-        $owner = $this->seededOperator();
-        $otherUser = User::factory()->create();
-
-        $response = $this->actingAs($owner)->get('/history?search=SS-2025-018');
+        $response = $this->get('/history?search=SS-2025-018');
         $response->assertStatus(200)
             ->assertSee('SS-2025-018')
             ->assertDontSee('SS-2025-017');
 
-        $responseReviewed = $this->actingAs($owner)->get('/history?status=Reviewed');
+        $responseReviewed = $this->get('/history?status=Reviewed');
         $responseReviewed->assertStatus(200)
             ->assertSee('SS-2025-016')
             ->assertDontSee('SS-2025-017');
-
-        // User B cannot see User A's samples in /history or open User A's report
-        $this->actingAs($otherUser)->get('/history')
-            ->assertStatus(200)
-            ->assertDontSee('SS-2025-018')
-            ->assertDontSee('SS-2025-016');
-
-        $this->actingAs($otherUser)->get('/report/SS-2025-016')->assertStatus(404);
-        $this->actingAs($otherUser)->post('/report/SS-2025-016/fertilizer', ['crop' => 'Tomato'])->assertStatus(404);
-        $this->actingAs($otherUser)->post('/report/SS-2025-016/crop')->assertStatus(404);
     }
 
     public function test_dashboard_renders_live_database_telemetry(): void
     {
-        $response = $this->actingAs($this->seededOperator())->get('/dashboard');
+        $response = $this->get('/dashboard');
         $response->assertStatus(200)
             ->assertSee('Soil Overview')
             ->assertSee('ESP32-01')
@@ -209,7 +187,7 @@ class SoilSampleBackendTest extends TestCase
 
     public function test_crop_detail_renders_documented_citation(): void
     {
-        $response = $this->actingAs($this->seededOperator())->get('/crops/tomato');
+        $response = $this->get('/crops/tomato');
         $response->assertStatus(200)
             ->assertSee('Tomato')
             ->assertSee('FAO Irrigation and Drainage Paper 29');

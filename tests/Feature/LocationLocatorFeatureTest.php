@@ -127,17 +127,16 @@ class LocationLocatorFeatureTest extends TestCase
     public function test_locations_search_validates_input_returns_normalized_json_and_reports_503_when_degraded(): void
     {
         $this->fakeExternalWeatherAndMlApis();
-        $owner = $this->seededOperator();
 
-        $this->actingAs($owner)->getJson('/locations/search')
+        $this->getJson('/locations/search')
             ->assertStatus(422)
             ->assertJsonValidationErrors(['q']);
 
-        $this->actingAs($owner)->getJson('/locations/search?q=a')
+        $this->getJson('/locations/search?q=a')
             ->assertStatus(422)
             ->assertJsonValidationErrors(['q']);
 
-        $response = $this->actingAs($owner)->getJson('/locations/search?q=Malaybalay');
+        $response = $this->getJson('/locations/search?q=Malaybalay');
         $response->assertStatus(200)
             ->assertJsonPath('degraded', false)
             ->assertJsonStructure([
@@ -168,7 +167,7 @@ class LocationLocatorFeatureTest extends TestCase
             'https://geocoding-api.open-meteo.test/*' => Http::response(['error' => 'down'], 503),
         ]);
 
-        $this->actingAs($owner)->getJson('/locations/search?q=Davao')
+        $this->getJson('/locations/search?q=Davao')
             ->assertStatus(503)
             ->assertJsonPath('degraded', true)
             ->assertJsonPath('results', []);
@@ -177,17 +176,16 @@ class LocationLocatorFeatureTest extends TestCase
     public function test_locations_reverse_validates_coordinates_and_returns_expected_json_schema(): void
     {
         $this->fakeExternalWeatherAndMlApis();
-        $owner = $this->seededOperator();
 
-        $this->actingAs($owner)->getJson('/locations/reverse')
+        $this->getJson('/locations/reverse')
             ->assertStatus(422)
             ->assertJsonValidationErrors(['lat', 'lon']);
 
-        $this->actingAs($owner)->getJson('/locations/reverse?lat=95&lon=200')
+        $this->getJson('/locations/reverse?lat=95&lon=200')
             ->assertStatus(422)
             ->assertJsonValidationErrors(['lat', 'lon']);
 
-        $response = $this->actingAs($owner)->getJson('/locations/reverse?lat=14.16994&lon=121.24414');
+        $response = $this->getJson('/locations/reverse?lat=14.16994&lon=121.24414');
         $response->assertStatus(200)
             ->assertJsonStructure([
                 'label',
@@ -216,20 +214,19 @@ class LocationLocatorFeatureTest extends TestCase
             },
         ]);
 
-        $offline = $this->actingAs($owner)->getJson('/locations/reverse?lat=8.1574&lon=125.1278');
+        $offline = $this->getJson('/locations/reverse?lat=8.1574&lon=125.1278');
         $offline->assertStatus(200)
             ->assertJsonPath('label', 'Field (8.1574, 125.1278)')
             ->assertJsonPath('source', 'coordinates');
     }
 
-    public function test_post_crops_location_updates_owned_sample_enforces_idor_and_refreshes_weather(): void
+    public function test_post_crops_location_updates_sample_and_refreshes_weather(): void
     {
         $this->fakeExternalWeatherAndMlApis(heavyRain: true);
-        $owner = $this->seededOperator();
 
-        $latestSample = SoilSample::where('user_id', $owner->id)->latest('collected_at')->firstOrFail();
+        $latestSample = SoilSample::latest('collected_at')->firstOrFail();
 
-        $response = $this->actingAs($owner)->post('/crops/location', [
+        $response = $this->post('/crops/location', [
             'sample_code' => $latestSample->sample_code,
             'location' => 'Malaybalay, Bukidnon, Philippines',
             'latitude' => 8.1574,
@@ -258,22 +255,13 @@ class LocationLocatorFeatureTest extends TestCase
         $this->assertEqualsWithDelta(8.1574, (float) $fertRec->rain_advisory['latitude'], 0.0001);
         $this->assertSame('Malaybalay, Bukidnon, Philippines', $fertRec->rain_advisory['location_label']);
 
-        // Missing or unowned sample redirects back to /crops with error flash (IDOR protection)
-        $missing = $this->actingAs($owner)->post('/crops/location', [
+        // Missing sample redirects back to /crops with error flash
+        $missing = $this->post('/crops/location', [
             'sample_code' => 'SS-MISSING-999',
             'latitude' => 8.1574,
             'longitude' => 125.1278,
         ]);
         $missing->assertRedirect(route('crops'))
-            ->assertSessionHas('error');
-
-        $otherUser = User::factory()->create();
-        $this->actingAs($otherUser)->post('/crops/location', [
-            'sample_code' => $latestSample->sample_code,
-            'location' => 'Hijacked Plot',
-            'latitude' => 7.0,
-            'longitude' => 125.0,
-        ])->assertRedirect(route('crops'))
             ->assertSessionHas('error');
 
         // Offline weather/ML APIs still persist coordinates and fallback recommendations cleanly
@@ -285,7 +273,7 @@ class LocationLocatorFeatureTest extends TestCase
             },
         ]);
 
-        $offlineResp = $this->actingAs($owner)->post('/crops/location', [
+        $offlineResp = $this->post('/crops/location', [
             'location' => 'Tagum, Davao del Norte, Philippines',
             'latitude' => 7.4478,
             'longitude' => 125.8078,
@@ -304,7 +292,6 @@ class LocationLocatorFeatureTest extends TestCase
 
     public function test_post_report_crop_persists_location_and_syncs_existing_rain_guard_and_fertilizer_refresh_persists_location(): void
     {
-        $owner = $this->seededOperator();
         $sample = SoilSample::where('sample_code', 'SS-2025-016')->firstOrFail();
         $reading = $sample->latestReading()->firstOrFail();
 
@@ -329,7 +316,7 @@ class LocationLocatorFeatureTest extends TestCase
 
         $this->fakeExternalWeatherAndMlApis(heavyRain: true);
 
-        $cropRefresh = $this->actingAs($owner)->post('/report/SS-2025-016/crop', [
+        $cropRefresh = $this->post('/report/SS-2025-016/crop', [
             'location' => 'Davao City, Davao Region, Philippines',
             'latitude' => 7.1907,
             'longitude' => 125.4553,
@@ -353,7 +340,7 @@ class LocationLocatorFeatureTest extends TestCase
         $this->assertEqualsWithDelta(7.1907, (float) $latestFert->rain_advisory['latitude'], 0.0001);
         $this->assertSame('Davao City, Davao Region, Philippines', $latestFert->rain_advisory['location_label']);
 
-        $fertRefresh = $this->actingAs($owner)->post('/report/SS-2025-016/fertilizer', [
+        $fertRefresh = $this->post('/report/SS-2025-016/fertilizer', [
             'crop' => 'Tomato',
             'soil_type' => 'Loamy',
             'location' => 'Tagaytay, Cavite, Philippines',
@@ -372,8 +359,7 @@ class LocationLocatorFeatureTest extends TestCase
 
     public function test_get_crops_makes_zero_external_http_calls_and_exposes_latest_rain_advisory(): void
     {
-        $owner = $this->seededOperator();
-        $latestSample = SoilSample::where('user_id', $owner->id)->latest('collected_at')->firstOrFail();
+        $latestSample = SoilSample::latest('collected_at')->firstOrFail();
         $reading = $latestSample->latestReading()->firstOrFail();
 
         FertilizerRecommendation::create([
@@ -399,7 +385,7 @@ class LocationLocatorFeatureTest extends TestCase
 
         Http::fake();
 
-        $response = $this->actingAs($owner)->get('/crops');
+        $response = $this->get('/crops');
 
         $response->assertStatus(200)
             ->assertViewHas('latestRainAdvisory', function ($advisory): bool {

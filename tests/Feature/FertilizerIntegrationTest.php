@@ -202,9 +202,7 @@ class FertilizerIntegrationTest extends TestCase
 
     public function test_web_fertilizer_refresh_endpoint_recalculates_without_npk_and_validates_inputs(): void
     {
-        $owner = $this->seededOperator();
-
-        $validResponse = $this->actingAs($owner)->post('/report/SS-2025-016/fertilizer', [
+        $validResponse = $this->post('/report/SS-2025-016/fertilizer', [
             'crop' => 'Tomato',
             'soil_type' => 'Clay',
             'latitude' => 14.2000,
@@ -226,8 +224,7 @@ class FertilizerIntegrationTest extends TestCase
             'predicted_fertilizer' => 'Compost',
         ]);
 
-        $invalidResponse = $this->actingAs($owner)
-            ->from('/report/SS-2025-016')
+        $invalidResponse = $this->from('/report/SS-2025-016')
             ->post('/report/SS-2025-016/fertilizer', [
                 'soil_type' => 'InvalidType',
                 'latitude' => 120.0,
@@ -319,7 +316,7 @@ class FertilizerIntegrationTest extends TestCase
             'fallback_used' => false,
         ]);
 
-        $response = $this->actingAs($owner)->get('/settings/export/samples');
+        $response = $this->get('/settings/export/samples');
         $response->assertStatus(200);
 
         $content = $response->streamedContent();
@@ -370,7 +367,7 @@ class FertilizerIntegrationTest extends TestCase
             'fallback_used' => false,
         ]);
 
-        $response = $this->actingAs($owner)->get('/report/SS-2025-016');
+        $response = $this->get('/report/SS-2025-016');
 
         $response->assertStatus(200)
             ->assertSee('Fertilizer Recommendation')
@@ -396,9 +393,7 @@ class FertilizerIntegrationTest extends TestCase
 
     public function test_report_view_auto_generates_fallback_recommendation_for_partial_4_sensor_sample(): void
     {
-        $owner = $this->seededOperator();
-
-        $response = $this->actingAs($owner)->get('/report/SS-2025-017');
+        $response = $this->get('/report/SS-2025-017');
 
         $response->assertStatus(200)
             ->assertSee('Fertilizer Recommendation')
@@ -444,7 +439,7 @@ class FertilizerIntegrationTest extends TestCase
             'fallback_used' => true,
         ]);
 
-        $delayResponse = $this->actingAs($owner)->get('/report/SS-2025-016');
+        $delayResponse = $this->get('/report/SS-2025-016');
         $delayResponse->assertStatus(200)
             ->assertSee('Rule-based fallback')
             ->assertSee('Delay Application')
@@ -462,7 +457,7 @@ class FertilizerIntegrationTest extends TestCase
             ],
         ]);
 
-        $manualResponse = $this->actingAs($owner)->get('/report/SS-2025-016');
+        $manualResponse = $this->get('/report/SS-2025-016');
         $manualResponse->assertStatus(200)
             ->assertSee('Check Weather Manually')
             ->assertSee('Unable to reach Open-Meteo weather service.');
@@ -470,7 +465,7 @@ class FertilizerIntegrationTest extends TestCase
 
     public function test_analysis_view_keeps_soil_type_and_omits_npk_inputs(): void
     {
-        $response = $this->actingAs($this->seededOperator())->get('/analysis');
+        $response = $this->get('/analysis');
 
         $response->assertStatus(200)
             ->assertSee('Optional Soil Type')
@@ -487,7 +482,7 @@ class FertilizerIntegrationTest extends TestCase
 
     public function test_history_view_renders_4_sensor_trend_chart_and_omits_npk_column(): void
     {
-        $response = $this->actingAs($this->seededOperator())->get('/history');
+        $response = $this->get('/history');
 
         $response->assertStatus(200)
             ->assertSee('Soil Sensor Trend Lines')

@@ -5,10 +5,12 @@ namespace App\Http\Controllers;
 use App\Models\CropProfile;
 use App\Models\IotDevice;
 use App\Models\SoilSample;
+use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -16,18 +18,30 @@ class SettingsController extends Controller
 {
     private const ALLOWED_TABS = ['profile', 'units', 'metadata', 'crops', 'exports', 'device', 'about'];
 
+    protected function resolveWorkspaceUser(): User
+    {
+        return User::first() ?? User::create([
+            'name' => 'Juan Dela Cruz',
+            'email' => 'juan@example.edu.ph',
+            'role' => 'Agricultural Researcher',
+            'organization' => 'University Research Farm',
+            'region' => 'CALABARZON',
+            'phone' => '+63 917 123 4567',
+            'password' => Hash::make(Str::random(20)),
+            'preferences' => User::DEFAULT_PREFERENCES,
+        ]);
+    }
+
     /**
      * Display the settings dashboard with active tab and user preferences.
      */
     public function index(Request $request): View
     {
-        $user = $request->user();
+        $user = $this->resolveWorkspaceUser();
         $request->attributes->set('soilsense.current_user', $user);
 
-        $device = IotDevice::where('user_id', $user->id)
-            ->where('device_uid', 'ESP32-01')
-            ->first()
-            ?? IotDevice::where('user_id', $user->id)->latest('last_seen_at')->first();
+        $device = IotDevice::where('device_uid', 'ESP32-01')->first()
+            ?? IotDevice::latest('last_seen_at')->first();
         $request->attributes->set('soilsense.sidebar_device', $device);
 
         $requestedTab = (string) $request->query('tab', 'profile');
@@ -42,11 +56,11 @@ class SettingsController extends Controller
     }
 
     /**
-     * Update authenticated user profile information and avatar.
+     * Update workspace user profile information and avatar.
      */
     public function updateProfile(Request $request): RedirectResponse
     {
-        $user = $request->user();
+        $user = $this->resolveWorkspaceUser();
 
         $validated = $request->validate([
             'name' => 'required|string|max:100',
@@ -105,7 +119,7 @@ class SettingsController extends Controller
      */
     public function updateSecurity(Request $request): RedirectResponse
     {
-        $user = $request->user();
+        $user = $this->resolveWorkspaceUser();
 
         $request->validate([
             'current_password' => [
@@ -132,7 +146,7 @@ class SettingsController extends Controller
      */
     public function updatePreferences(Request $request): RedirectResponse
     {
-        $user = $request->user();
+        $user = $this->resolveWorkspaceUser();
 
         $requestedTab = (string) $request->input('tab', 'units');
         $tab = in_array($requestedTab, self::ALLOWED_TABS, true) ? $requestedTab : 'units';
@@ -171,11 +185,10 @@ class SettingsController extends Controller
     }
 
     /**
-     * Stream authenticated user's Soil Samples and recorded telemetry as a sanitized CSV file.
+     * Stream Soil Samples and recorded telemetry as a sanitized CSV file.
      */
     public function exportSamples(Request $request): StreamedResponse
     {
-        $user = $request->user();
         $fileName = 'soilsense_samples_' . now()->format('Y-m-d_His') . '.csv';
 
         $headers = [
@@ -186,7 +199,7 @@ class SettingsController extends Controller
             'Expires' => '0',
         ];
 
-        return response()->stream(function () use ($user): void {
+        return response()->stream(function (): void {
             $handle = fopen('php://output', 'w');
             fprintf($handle, chr(0xEF) . chr(0xBB) . chr(0xBF)); // UTF-8 BOM
 
@@ -225,7 +238,6 @@ class SettingsController extends Controller
                 'latestReading.latestCropRecommendation',
                 'device',
             ])
-                ->where('user_id', $user->id)
                 ->chunkByIdDesc(200, function ($samples) use ($handle): void {
                     foreach ($samples as $sample) {
                         $r = $sample->latestReading;

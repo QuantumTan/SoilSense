@@ -5,7 +5,7 @@ import { initAnalysisWizard } from './analysis-wizard';
 import { initDeviceSimulator } from './device-simulator';
 import { initSettingsPage } from './settings-page';
 import { initReportPage } from './report-page';
-import { initAuthForms, sanitizeMoistureTrendSeries, showToast } from './ui-helpers';
+import { sanitizeMoistureTrendSeries, showToast } from './ui-helpers';
 
 async function loadChartConstructor() {
     if (window.Chart) return window.Chart;
@@ -48,7 +48,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     initDeviceSimulator();
     initSettingsPage();
     initReportPage();
-    initAuthForms();
 
     // App Sidebar Mobile Drawer with focus management & Escape close
     const sidebar = document.getElementById('appSidebar');

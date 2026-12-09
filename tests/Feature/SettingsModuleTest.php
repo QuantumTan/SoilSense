@@ -27,19 +27,9 @@ class SettingsModuleTest extends TestCase
         $this->user = User::where('email', 'juan@example.edu.ph')->firstOrFail();
     }
 
-    public function test_guest_requests_to_settings_and_exports_redirect_to_login(): void
+    public function test_settings_page_renders_with_workspace_user_profile(): void
     {
-        $this->get('/settings')->assertRedirect('/login');
-        $this->post('/settings/profile', [])->assertRedirect('/login');
-        $this->post('/settings/security', [])->assertRedirect('/login');
-        $this->post('/settings/preferences', [])->assertRedirect('/login');
-        $this->get('/settings/export/samples')->assertRedirect('/login');
-        $this->get('/settings/export/crops')->assertRedirect('/login');
-    }
-
-    public function test_settings_page_renders_with_authenticated_user_profile(): void
-    {
-        $response = $this->actingAs($this->user)->get('/settings');
+        $response = $this->get('/settings');
 
         $response->assertStatus(200);
         $response->assertSee('User profile');
@@ -50,7 +40,7 @@ class SettingsModuleTest extends TestCase
 
     public function test_user_can_update_profile_successfully(): void
     {
-        $response = $this->actingAs($this->user)->post('/settings/profile', [
+        $response = $this->post('/settings/profile', [
             'name' => 'Dr. Maria Santos',
             'role' => 'Agronomist',
             'organization' => 'National Agricultural Institute',
@@ -82,7 +72,7 @@ class SettingsModuleTest extends TestCase
         Storage::fake('public');
 
         $firstUpload = UploadedFile::fake()->image('avatar1.jpg', 200, 200);
-        $resp1 = $this->actingAs($this->user)->post('/settings/profile', [
+        $resp1 = $this->post('/settings/profile', [
             'name' => $this->user->name,
             'role' => $this->user->role,
             'region' => $this->user->region,
@@ -99,7 +89,7 @@ class SettingsModuleTest extends TestCase
         Storage::disk('public')->assertExists($firstRelative);
 
         // Re-saving profile without a new file keeps the local /storage/avatars/... path valid
-        $resave = $this->actingAs($this->user)->post('/settings/profile', [
+        $resave = $this->post('/settings/profile', [
             'name' => 'Juan Dela Cruz Updated',
             'role' => $this->user->role,
             'region' => $this->user->region,
@@ -112,7 +102,7 @@ class SettingsModuleTest extends TestCase
 
         // Uploading a replacement avatar deletes the previous local file
         $secondUpload = UploadedFile::fake()->image('avatar2.png', 200, 200);
-        $resp2 = $this->actingAs($this->user)->post('/settings/profile', [
+        $resp2 = $this->post('/settings/profile', [
             'name' => $this->user->name,
             'role' => $this->user->role,
             'region' => $this->user->region,
@@ -131,7 +121,7 @@ class SettingsModuleTest extends TestCase
 
     public function test_profile_update_validation_rejects_empty_required_fields_and_invalid_avatar_path(): void
     {
-        $response = $this->actingAs($this->user)->post('/settings/profile', [
+        $response = $this->post('/settings/profile', [
             'name' => '',
             'role' => '',
             'region' => '',
@@ -144,7 +134,7 @@ class SettingsModuleTest extends TestCase
 
     public function test_user_can_update_password_with_valid_current_password(): void
     {
-        $response = $this->actingAs($this->user)->post('/settings/security', [
+        $response = $this->post('/settings/security', [
             'current_password' => $this->password,
             'new_password' => 'newSecretPass2026',
             'new_password_confirmation' => 'newSecretPass2026',
@@ -159,7 +149,7 @@ class SettingsModuleTest extends TestCase
 
     public function test_password_update_rejects_incorrect_current_password(): void
     {
-        $response = $this->actingAs($this->user)->post('/settings/security', [
+        $response = $this->post('/settings/security', [
             'current_password' => 'wrongPassword',
             'new_password' => 'newSecretPass2026',
             'new_password_confirmation' => 'newSecretPass2026',
@@ -170,7 +160,7 @@ class SettingsModuleTest extends TestCase
 
     public function test_user_can_update_measurement_and_metadata_preferences(): void
     {
-        $response = $this->actingAs($this->user)->post('/settings/preferences', [
+        $response = $this->post('/settings/preferences', [
             'tab' => 'units',
             'temp_unit' => 'F',
             'moisture_unit' => 'raw index',
@@ -188,7 +178,7 @@ class SettingsModuleTest extends TestCase
         $this->assertEquals('2', $this->user->getPreference('ph_precision'));
     }
 
-    public function test_export_samples_csv_streams_valid_content_neutralizes_formulas_and_isolates_users(): void
+    public function test_export_samples_csv_streams_valid_content_and_neutralizes_formulas(): void
     {
         SoilSample::create([
             'user_id' => $this->user->id,
@@ -203,19 +193,7 @@ class SettingsModuleTest extends TestCase
             'notes' => '-SUM(A1)',
         ]);
 
-        $otherUser = User::factory()->create(['name' => 'Isolated Operator']);
-        SoilSample::create([
-            'user_id' => $otherUser->id,
-            'sample_code' => 'SS-OTHER-999',
-            'name' => 'Private User B Sample',
-            'location' => 'Secret Plot',
-            'collected_at' => now(),
-            'testing_method' => 'manual_entry',
-            'source_type' => 'manual',
-            'assessment_status' => 'preliminary',
-        ]);
-
-        $response = $this->actingAs($this->user)->get('/settings/export/samples');
+        $response = $this->get('/settings/export/samples');
         $response->assertStatus(200);
         $response->assertHeader('Content-Type', 'text/csv; charset=UTF-8');
         $content = $response->streamedContent();
@@ -227,19 +205,11 @@ class SettingsModuleTest extends TestCase
         $this->assertStringContainsString("'+1+1", $content);
         $this->assertStringContainsString("'@evil", $content);
         $this->assertStringContainsString("'-SUM(A1)", $content);
-        // User B sample never leaks into User A's export
-        $this->assertStringNotContainsString('SS-OTHER-999', $content);
-        $this->assertStringNotContainsString('Private User B Sample', $content);
-
-        // User B export does not see User A's samples
-        $otherContent = $this->actingAs($otherUser)->get('/settings/export/samples')->streamedContent();
-        $this->assertStringContainsString('SS-OTHER-999', $otherContent);
-        $this->assertStringNotContainsString('SS-TEST-001', $otherContent);
     }
 
     public function test_export_crops_csv_streams_valid_content(): void
     {
-        $response = $this->actingAs($this->user)->get('/settings/export/crops');
+        $response = $this->get('/settings/export/crops');
 
         $response->assertStatus(200);
         $response->assertHeader('Content-Type', 'text/csv; charset=UTF-8');

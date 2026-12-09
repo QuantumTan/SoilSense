@@ -5,7 +5,7 @@ SoilSense is an academic IoT and agronomic decision-support platform that ingest
 ---
 
 ## Tech Stack
-- **Backend Framework**: Laravel 12 (PHP >= 8.2, Laravel Sanctum bearer tokens + web session authentication)
+- **Backend Framework**: Laravel 12 (PHP >= 8.2, Laravel Sanctum bearer tokens for mobile API + single-workspace web UI)
 - **Database**: SQLite (default, WAL mode + `IMMEDIATE` transaction locking + 10s `busy_timeout`) with optional MySQL / MariaDB support
 - **Frontend**: Blade templates, custom CSS, Vite 7, Chart.js (lazy-loaded), Vitest + jsdom
 - **ML Microservice**: Python 3.12, FastAPI, scikit-learn (`ml-service/`)
@@ -18,13 +18,13 @@ SoilSense is an academic IoT and agronomic decision-support platform that ingest
 ---
 
 ## Core Capabilities
-1. **Authentication & Multi-User Isolation**:
-   - Web session login, registration, and logout (`/login`, `/register`, `/logout`) with per-user ownership on soil samples, assessments, reports, devices, and settings.
-   - Mobile Sanctum authentication (`/api/v1/mobile/auth/login`, `register`, `me`, `logout`) protecting all `/api/v1/mobile/*` endpoints.
+1. **Access Control & API Authentication**:
+   - Direct single-workspace web UI (`/dashboard`, `/analysis`, `/crops`, `/report`, `/history`, `/reports`, `/device`, `/settings`) with no web login required.
+   - Mobile Sanctum authentication (`/api/v1/mobile/auth/login`, `register`, `me`, `logout`) protecting all `/api/v1/mobile/*` endpoints with per-user ownership isolation.
    - Secure ESP32 device token authentication (`Authorization: Bearer <token>` or `X-Device-Token`) using HMAC-SHA256 hashes (`IotDevice::hashToken`).
 2. **IoT Telemetry Ingestion (`POST /api/v1/readings`)**:
    - Strict physical bounds validation, 10-second idempotency guard, calibration metadata tracking, and demo vs. live data flagging (`is_demo`).
-   - Built-in authenticated web device simulator (`POST /device/simulate`) without exposing device tokens to client JavaScript.
+   - Built-in server-side web device simulator (`POST /device/simulate`) without exposing device tokens to client JavaScript.
 3. **40-Crop Suitability & Farm Locator**:
    - 40 Philippine and Southeast Asian crops (`database/seeders/CropSeeder.php`) backed by FAO EcoCrop, FAO Paper 29, DA-BAR, PhilRice, PCAARRD, and CIP guidelines, with local self-hosted crop imagery in `public/images/crops/`.
    - Interactive Farm Locator (`Open-Meteo Geocoding` + `OpenStreetMap Nominatim` reverse geocoding + browser Geolocation) across `/analysis`, `/crops`, and `/report/{id}`.

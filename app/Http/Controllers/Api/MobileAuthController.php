@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers\Api;
 
-use App\Http\Controllers\AuthController;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\LoginRequest;
 use App\Http\Requests\RegisterRequest;
@@ -53,7 +52,7 @@ class MobileAuthController extends Controller
             'email' => $validated['email'],
             'password' => Hash::make($validated['password']),
             'phone' => $validated['phone'] ?? null,
-            'preferences' => AuthController::DEFAULT_PREFERENCES,
+            'preferences' => User::DEFAULT_PREFERENCES,
         ];
 
         if (!empty($validated['role'])) {
@@ -114,7 +113,7 @@ class MobileAuthController extends Controller
             'region' => $user->region,
             'phone' => $user->phone,
             'avatar_url' => $user->avatar_url,
-            'preferences' => $user->preferences ?? AuthController::DEFAULT_PREFERENCES,
+            'preferences' => $user->preferences ?? User::DEFAULT_PREFERENCES,
         ];
     }
 }

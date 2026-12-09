@@ -15,6 +15,21 @@ class User extends Authenticatable
     /** @use HasFactory<UserFactory> */
     use HasApiTokens, HasFactory, Notifiable;
 
+    public const DEFAULT_PREFERENCES = [
+        'temp_unit' => 'C',
+        'moisture_unit' => '% VWC',
+        'ec_unit' => 'mS/cm',
+        'ph_precision' => '1',
+        'default_location' => 'Demo Farm, Laguna',
+        'default_testing_method' => 'Sensor Probe + DA Lab',
+        'sample_prefix' => 'SS',
+        'auto_timestamp' => true,
+        'recommendation_tier' => 'balanced',
+        'missing_data_policy' => 'flag_uncalibrated',
+        'active_device_id' => 'ESP32-01',
+        'sync_interval_seconds' => 60,
+    ];
+
     /**
      * The attributes that are mass assignable.
      *

@@ -369,43 +369,42 @@ class SensorReadingApiTest extends TestCase
         $this->assertStringNotContainsString('user_agent', $content);
     }
 
-    public function test_web_device_simulate_proxy_works_without_exposed_bearer_tokens_and_enforces_ownership(): void
+    public function test_web_device_simulate_proxy_works_without_exposed_bearer_tokens(): void
     {
-        // Guest cannot simulate
+        // Unknown device -> 404 DEVICE_NOT_FOUND
         $this->postJson('/device/simulate', [
             'sample_id' => $this->sampleCode,
-            'ph' => 6.4,
-        ])->assertStatus(401);
-
-        $owner = User::where('email', 'juan@example.edu.ph')->firstOrFail();
-        $otherUser = User::factory()->create();
-
-        // Unowned user cannot simulate User A's device/sample
-        $this->actingAs($otherUser)->postJson('/device/simulate', [
-            'sample_id' => $this->sampleCode,
-            'device_uid' => $this->deviceUid,
+            'device_uid' => 'ESP32-UNKNOWN-99',
             'ph' => 6.4,
             'moisture' => 50.0,
         ])->assertStatus(404)
             ->assertJsonPath('code', 'DEVICE_NOT_FOUND');
 
+        // Unknown sample -> 404 SAMPLE_NOT_FOUND
+        $this->postJson('/device/simulate', [
+            'sample_id' => 'SS-UNKNOWN-999',
+            'device_uid' => $this->deviceUid,
+            'ph' => 6.4,
+        ])->assertStatus(404)
+            ->assertJsonPath('code', 'SAMPLE_NOT_FOUND');
+
         // Empty telemetry -> 422 TELEMETRY_REQUIRED
-        $this->actingAs($owner)->postJson('/device/simulate', [
+        $this->postJson('/device/simulate', [
             'sample_id' => $this->sampleCode,
             'device_uid' => $this->deviceUid,
         ])->assertStatus(422)
             ->assertJsonPath('code', 'TELEMETRY_REQUIRED');
 
         // Out-of-bounds moisture -> 422 validation error
-        $this->actingAs($owner)->postJson('/device/simulate', [
+        $this->postJson('/device/simulate', [
             'sample_id' => $this->sampleCode,
             'device_uid' => $this->deviceUid,
             'moisture' => 140.0,
         ])->assertStatus(422)
             ->assertJsonValidationErrors(['moisture']);
 
-        // Valid simulation succeeds cleanly via session auth without client Bearer token
-        $simResp = $this->actingAs($owner)->postJson('/device/simulate', [
+        // Valid simulation succeeds cleanly without client Bearer token or web login
+        $simResp = $this->postJson('/device/simulate', [
             'sample_id' => $this->sampleCode,
             'device_uid' => $this->deviceUid,
             'ph' => 6.5,

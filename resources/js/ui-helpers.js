@@ -196,16 +196,6 @@ export function registerSubmitLock(form, button, busyLabel = 'Submitting...') {
     return restore;
 }
 
-export function initAuthForms(root = document) {
-    root.querySelectorAll('form[data-submit-lock]').forEach((form) => {
-        if (form.dataset.submitLockBound === '1') return;
-        form.dataset.submitLockBound = '1';
-        const btn = form.querySelector('button[type="submit"]');
-        const busyText = form.dataset.submitLock || 'Submitting...';
-        registerSubmitLock(form, btn, busyText);
-    });
-}
-
 export function isCalibratedMoistureUnit(unit) {
     if (typeof unit !== 'string') return false;
     const normalized = unit.trim().toLowerCase();

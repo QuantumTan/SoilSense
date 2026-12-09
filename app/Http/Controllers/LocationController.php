@@ -83,15 +83,13 @@ class LocationController extends Controller
     }
 
     /**
-     * Update coordinates/location on an owned SoilSample from /crops and refresh both 30-day climate and 72h Rain Guard.
+     * Update coordinates/location on a SoilSample from /crops and refresh both 30-day climate and 72h Rain Guard.
      */
     public function updateLatestLocation(
         Request $request,
         CropRecommendationService $cropRecommendationService,
         FertilizerRecommendationService $fertilizerRecommendationService
     ): RedirectResponse {
-        $user = $request->user();
-
         $validated = $request->validate([
             'sample_code' => ['nullable', 'string', 'max:64'],
             'location' => ['nullable', 'string', 'max:255'],
@@ -105,7 +103,7 @@ class LocationController extends Controller
         ];
 
         $sampleCode = isset($validated['sample_code']) ? trim((string) $validated['sample_code']) : '';
-        $baseQuery = SoilSample::with($relations)->where('user_id', $user->id);
+        $baseQuery = SoilSample::with($relations);
 
         $sample = $sampleCode !== ''
             ? (clone $baseQuery)->where('sample_code', $sampleCode)->first()

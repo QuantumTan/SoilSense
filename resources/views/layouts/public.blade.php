@@ -13,12 +13,6 @@
 <body class="landing">
     <a href="#main-content" class="skip-link">Skip to main content</a>
 
-    @php
-        $authUser = $currentUser ?? auth()->user();
-        $loginUrl = \Illuminate\Support\Facades\Route::has('login') ? route('login') : url('/login');
-        $registerUrl = \Illuminate\Support\Facades\Route::has('register') ? route('register') : url('/register');
-    @endphp
-
     <!-- Public Header -->
     <header class="public-nav">
         <a href="{{ route('landing') }}" class="logo">
@@ -33,16 +27,7 @@
             <a href="#research">About the project</a>
         </nav>
         <div class="public-nav-actions">
-            @if($authUser)
-                <span class="public-user-pill">
-                    <span class="avatar" aria-hidden="true">{{ $authUser->initials }}</span>
-                    <span>{{ $authUser->name }}</span>
-                </span>
-                <a href="{{ route('dashboard') }}" class="btn btn-primary">Open Workspace</a>
-            @else
-                <a href="{{ $loginUrl }}" class="btn btn-secondary">Sign In</a>
-                <a href="{{ $registerUrl }}" class="btn btn-primary">Get Started</a>
-            @endif
+            <a href="{{ route('dashboard') }}" class="btn btn-primary">Open Dashboard</a>
             <button type="button" class="btn btn-secondary public-menu-btn" id="publicMenuBtn" aria-label="Open menu" aria-expanded="false" aria-controls="publicNavDrawer">
                 <x-icon name="menu" :size="18" />
                 <span>Menu</span>
@@ -57,12 +42,7 @@
             <a href="#how">How it works</a>
             <a href="{{ route('crops') }}">Crop recommendations</a>
             <a href="#research">About the project</a>
-            @if($authUser)
-                <a href="{{ route('dashboard') }}" class="btn btn-primary">Open Workspace</a>
-            @else
-                <a href="{{ $loginUrl }}" class="btn btn-secondary">Sign In</a>
-                <a href="{{ $registerUrl }}" class="btn btn-primary">Get Started</a>
-            @endif
+            <a href="{{ route('dashboard') }}" class="btn btn-primary">Open Dashboard</a>
         </nav>
     </div>
 

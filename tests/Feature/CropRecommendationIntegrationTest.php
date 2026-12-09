@@ -156,7 +156,7 @@ class CropRecommendationIntegrationTest extends TestCase
         app(SoilAssessmentService::class)->evaluateSample($sample, $reading);
 
         // 1. Report view triggers lazy generation once and displays ML Soil & Climate Crop card
-        $reportResponse = $this->actingAs($owner)->get("/report/{$code}");
+        $reportResponse = $this->get("/report/{$code}");
         $reportResponse->assertStatus(200)
             ->assertSee('ML Soil &amp; Climate Crop Prediction', false)
             ->assertSee('Rice')
@@ -165,7 +165,7 @@ class CropRecommendationIntegrationTest extends TestCase
         // 2. GET /crops displays persisted banner for latest sample with zero external HTTP calls
         $this->resetHttpFake();
         Http::fake();
-        $cropsResponse = $this->actingAs($owner)->get('/crops');
+        $cropsResponse = $this->get('/crops');
         $cropsResponse->assertStatus(200)
             ->assertSee('id="cropsMlBanner"', false)
             ->assertSee('Top Match: Rice');
@@ -174,14 +174,14 @@ class CropRecommendationIntegrationTest extends TestCase
         // 3. Recalculate endpoint updates coordinates (without shadowed Http::fake stack)
         $this->resetHttpFake();
         $this->fakeAllExternalApis();
-        $refreshResp = $this->actingAs($owner)->post("/report/{$code}/crop", [
+        $refreshResp = $this->post("/report/{$code}/crop", [
             'latitude' => 14.2100,
             'longitude' => 121.1500,
         ]);
         $refreshResp->assertRedirect(route('report', ['id' => $code]));
 
         // 4. CSV Export appends trailing ML Crop & Climate columns cleanly
-        $csvResp = $this->actingAs($owner)->get('/settings/export/samples');
+        $csvResp = $this->get('/settings/export/samples');
         $csvResp->assertStatus(200);
         $csv = $csvResp->streamedContent();
         $this->assertStringContainsString('ML Top Crop', $csv);
@@ -251,7 +251,7 @@ class CropRecommendationIntegrationTest extends TestCase
             $this->assertStringNotContainsString('unsplash.com', (string) $crop->image_url);
         }
 
-        $resp = $this->actingAs($this->seededOperator())->get('/crops');
+        $resp = $this->get('/crops');
         $resp->assertStatus(200)
             ->assertSee('40 crops')
             ->assertSee('Best &amp; Suitable Only', false)
@@ -269,7 +269,7 @@ class CropRecommendationIntegrationTest extends TestCase
         $this->fakeAllExternalApis();
         $owner = $this->seededOperator();
 
-        $reportResp = $this->actingAs($owner)->get('/report/SS-2025-016');
+        $reportResp = $this->get('/report/SS-2025-016');
         $reportResp->assertStatus(200)
             ->assertSee('id="postFertilizerCropSection"', false)
             ->assertSee('class="crop-ml-thumb"', false)

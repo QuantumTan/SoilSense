@@ -3,7 +3,7 @@
 namespace App\Providers;
 
 use App\Models\IotDevice;
-use Illuminate\Support\Facades\Auth;
+use App\Models\User;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
 
@@ -33,7 +33,11 @@ class AppServiceProvider extends ServiceProvider
                 if ($attributes && $attributes->has('soilsense.current_user')) {
                     $user = $attributes->get('soilsense.current_user');
                 } else {
-                    $user = Auth::user();
+                    try {
+                        $user = User::first();
+                    } catch (\Throwable) {
+                        $user = null;
+                    }
                     $attributes?->set('soilsense.current_user', $user);
                 }
                 $view->with('currentUser', $user);
@@ -42,18 +46,15 @@ class AppServiceProvider extends ServiceProvider
             if (!$view->offsetExists('sidebarDevice')) {
                 if ($attributes && $attributes->has('soilsense.sidebar_device')) {
                     $device = $attributes->get('soilsense.sidebar_device');
-                } elseif ($user !== null) {
+                } else {
                     try {
-                        $device = IotDevice::where('user_id', $user->id)
-                            ->orderByRaw("CASE WHEN device_uid = 'ESP32-01' THEN 0 ELSE 1 END")
+                        $device = IotDevice::orderByRaw("CASE WHEN device_uid = 'ESP32-01' THEN 0 ELSE 1 END")
                             ->orderBy('id')
                             ->first();
                     } catch (\Throwable) {
                         $device = null;
                     }
                     $attributes?->set('soilsense.sidebar_device', $device);
-                } else {
-                    $device = null;
                 }
                 $view->with('sidebarDevice', $device);
             }

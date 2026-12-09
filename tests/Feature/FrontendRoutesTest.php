@@ -3,11 +3,9 @@
 namespace Tests\Feature;
 
 use App\Models\CropProfile;
-use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Config;
-use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
@@ -70,17 +68,14 @@ class FrontendRoutesTest extends TestCase
         ]);
     }
 
-    private function seededOperator(): User
-    {
-        return User::where('email', 'juan@example.edu.ph')->firstOrFail();
-    }
-
-    public function test_public_landing_and_auth_pages_render_successfully_with_security_headers(): void
+    public function test_public_landing_renders_successfully_with_security_headers_and_web_auth_routes_are_removed(): void
     {
         $landing = $this->get('/');
         $landing->assertStatus(200)
             ->assertSee('SoilSense')
             ->assertSee('Know Your Soil')
+            ->assertSee('Open Dashboard')
+            ->assertDontSee('Sign In')
             ->assertSee('/images/hero-soil.jpg', false)
             ->assertSee('/images/hero-crops.jpg', false)
             ->assertSee('id="publicNavDrawer"', false)
@@ -90,110 +85,21 @@ class FrontendRoutesTest extends TestCase
             ->assertHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
             ->assertHeader('Content-Security-Policy');
 
-        $this->get('/login')
-            ->assertStatus(200)
-            ->assertSee('Sign in to your account');
-
-        $this->get('/register')
-            ->assertStatus(200)
-            ->assertSee('Create your SoilSense account');
+        $this->get('/login')->assertStatus(404);
+        $this->get('/register')->assertStatus(404);
     }
 
-    public function test_guest_requests_to_protected_web_routes_redirect_to_login(): void
+    public function test_workspace_web_routes_render_cleanly_without_login_or_leaked_tokens(): void
     {
-        $protectedGets = [
-            '/dashboard',
-            '/analysis',
-            '/crops',
-            '/crops/tomato',
-            '/report',
-            '/report/SS-2025-016',
-            '/history',
-            '/reports',
-            '/device',
-            '/settings',
-            '/settings/export/samples',
-            '/settings/export/crops',
-            '/locations/search?q=laguna',
-            '/locations/reverse?lat=14.17&lon=121.24',
-        ];
-
-        foreach ($protectedGets as $uri) {
-            $this->get($uri)->assertRedirect('/login');
-        }
-
-        $protectedPosts = [
-            '/analysis',
-            '/crops/location',
-            '/report/SS-2025-016/fertilizer',
-            '/report/SS-2025-016/crop',
-            '/device/simulate',
-            '/settings/profile',
-            '/settings/security',
-            '/settings/preferences',
-        ];
-
-        foreach ($protectedPosts as $uri) {
-            $this->post($uri)->assertRedirect('/login');
-        }
-    }
-
-    public function test_web_register_logout_login_and_rate_limit_work_end_to_end(): void
-    {
-        $registerResp = $this->post('/register', [
-            'name' => 'Elena Mendoza',
-            'email' => 'elena.mendoza@example.edu.ph',
-            'role' => 'Agronomist',
-            'region' => 'CALABARZON',
-            'organization' => 'BPI Research',
-            'password' => 'StrongPass2026!',
-            'password_confirmation' => 'StrongPass2026!',
-        ]);
-
-        $registerResp->assertRedirect('/dashboard');
-        $this->assertAuthenticated();
-        $this->assertDatabaseHas('users', ['email' => 'elena.mendoza@example.edu.ph']);
-
-        $this->post('/logout')->assertRedirect('/');
-        $this->assertGuest();
-        $this->get('/dashboard')->assertRedirect('/login');
-
-        // Login succeeds with valid credentials
-        $this->post('/login', [
-            'email' => 'elena.mendoza@example.edu.ph',
-            'password' => 'StrongPass2026!',
-        ])->assertRedirect('/dashboard');
-        $this->assertAuthenticated();
-
-        $this->post('/logout')->assertRedirect('/');
-        $this->assertGuest();
-
-        // Throttle 5,1 enforces 429 on 6th login attempt from same client (after valid login #1 above, 4 more allowed, 5th failed -> 429)
-        for ($i = 0; $i < 4; $i++) {
-            $this->post('/login', [
-                'email' => 'elena.mendoza@example.edu.ph',
-                'password' => 'WrongPassword!',
-            ])->assertSessionHasErrors('email');
-        }
-
-        $this->post('/login', [
-            'email' => 'elena.mendoza@example.edu.ph',
-            'password' => 'WrongPassword!',
-        ])->assertStatus(429);
-    }
-
-    public function test_authenticated_operator_routes_render_cleanly_without_leaked_tokens(): void
-    {
-        $user = $this->actingAs($this->seededOperator());
-
-        $user->get('/dashboard')
+        $this->get('/dashboard')
             ->assertStatus(200)
             ->assertSee('Soil Overview')
             ->assertSee('ESP32-01')
             ->assertSee('id="dashboardPhChart"', false)
-            ->assertSee('id="globalToastContainer"', false);
+            ->assertSee('id="globalToastContainer"', false)
+            ->assertDontSee('Sign out');
 
-        $user->get('/analysis')
+        $this->get('/analysis')
             ->assertStatus(200)
             ->assertSee('Soil Analysis')
             ->assertSee('Live IoT test')
@@ -201,7 +107,7 @@ class FrontendRoutesTest extends TestCase
             ->assertSee('id="manualMoistureUnit"', false)
             ->assertSee('role="tablist"', false);
 
-        $user->get('/crops')
+        $this->get('/crops')
             ->assertStatus(200)
             ->assertSee('Crop Recommendations')
             ->assertSee('Tomato')
@@ -209,37 +115,37 @@ class FrontendRoutesTest extends TestCase
             ->assertSee('id="scoringMethodology"', false)
             ->assertDontSee('alert(');
 
-        $user->get('/crops/tomato')
+        $this->get('/crops/tomato')
             ->assertStatus(200)
             ->assertSee('Tomato')
             ->assertSee('Solanum lycopersicum');
 
-        $user->get('/report')
+        $this->get('/report')
             ->assertStatus(200)
             ->assertSee('Soil assessment report')
             ->assertSee('SS-2025-018');
 
-        $user->get('/report/SS-2025-016')
+        $this->get('/report/SS-2025-016')
             ->assertStatus(200)
             ->assertSee('Print / Save PDF')
             ->assertDontSee('alert(');
 
-        $user->get('/report/SS-DOES-NOT-EXIST')
+        $this->get('/report/SS-DOES-NOT-EXIST')
             ->assertStatus(404);
 
-        $user->get('/history')
+        $this->get('/history')
             ->assertStatus(200)
             ->assertSee('Sample History')
             ->assertSee('id="sampleCompareModal"', false)
             ->assertDontSee('alert(');
 
-        $user->get('/reports?days=30')
+        $this->get('/reports?days=30')
             ->assertStatus(200)
             ->assertSee('Reports & Exports')
             ->assertSee('Export CSV')
             ->assertDontSee('alert(');
 
-        $deviceResp = $user->get('/device');
+        $deviceResp = $this->get('/device');
         $deviceResp->assertStatus(200)
             ->assertSee('Device Monitoring')
             ->assertSee('ESP32-01')
@@ -247,7 +153,7 @@ class FrontendRoutesTest extends TestCase
             ->assertDontSee('Authorization')
             ->assertDontSee('Bearer demo-');
 
-        $user->get('/settings')
+        $this->get('/settings')
             ->assertStatus(200)
             ->assertSee('Settings')
             ->assertSee('User profile');
